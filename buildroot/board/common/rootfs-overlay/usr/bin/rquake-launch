@@ -47,6 +47,28 @@ boot_rw() {	# boot_rw rw|ro
 	return 0
 }
 
+# Sound: the Pi 4 jack's driver sits on the GPU's vchiq bus, which only
+# announces its devices with a hotplug event during early boot, before mdev
+# runs, and offers no modalias file for the boot-time scan. So nothing
+# loads it automatically; do it here. (Harmless where there's no such
+# device.) enable_headphones=1 overrides the firmware's
+# snd_bcm2835.enable_headphones=0, which it adds to the kernel command line
+# whenever config.txt's "dtparam=audio=on" is missing or misplaced.
+# (Learnt on Raspberry DOOM.)
+if [ "${RQUAKE_AUDIO:-1}" != 0 ] && [ -d /sys/bus/vchiq-bus ] \
+	&& ! grep -q '^snd_bcm2835 ' /proc/modules; then
+	modprobe snd-bcm2835 enable_headphones=1 \
+		|| echo "rquake-launch: modprobe snd-bcm2835 failed" >&2
+fi
+
+# Give the display driver a moment if it is still probing (modules are
+# loaded asynchronously by mdev at boot).
+i=0
+while ! ls /dev/dri/card* >/dev/null 2>&1 && [ $i -lt 100 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+
 echo "rquake-launch: started at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/rquake-boot.log
 
 # A black, cursor-less console between programs.

@@ -227,6 +227,13 @@ void S_Init (void)
 		shm->buffer = Hunk_AllocName(1<<16, "shmbuf");
 	}
 
+	// RQUAKE: no sound output (SNDDMA_Init failed): id's code read shm
+	// here regardless and crashed; play silently instead
+	if (!shm)
+	{
+		Con_Printf ("No sound: playing silently\n");
+		return;
+	}
 	Con_Printf ("Sound sampling rate: %i\n", shm->speed);
 
 	// provides a tick sound until washed clean
