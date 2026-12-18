@@ -19,12 +19,11 @@ image. It shares its hardware layer (`src/platform`) and its Buildroot
 foundations with its sibling project,
 [Raspberry DOOM](https://github.com/ryanthomasdonald/raspberry-doom).
 
-> **Status: first pass, a performance test bed.** It builds, boots and
-> plays on a development machine; it has not yet run on a Pi. By default
-> every video mode is shown **1:1** (one game pixel per screen pixel) with
-> the stats overlay on, to find how high a resolution the Pi 4 can draw
-> at 60 FPS before choosing how to scale it. See
-> [Finding the resolution cap](#finding-the-resolution-cap).
+> **Status: playable on a Pi 4.** Verified on hardware: video, sound
+> effects and CD music on the jack, keyboard and mouse, and every video
+> mode. The Pi 4 holds 60 FPS at **800x600**, the default, shown as an
+> exact 2x (1600x1200) on a 1920x1200 screen. The stats overlay is on
+> while performance testing goes on.
 
 ## Quick start
 
@@ -42,7 +41,8 @@ around).
    `.bin` file(s) it names.
 3. **Play**: put the card in the Pi, connect everything, power on. The
    first start unpacks the game from the CD image (a few seconds), then
-   Quake starts its demos. Press `Esc` for the menu.
+   Quake starts its demos. Press `Esc` for the menu. Controls are a
+   modern WASD layout with mouse look; see [Controls](#controls).
 
 When you're done, just pull the plug: the root filesystem is read-only,
 and the boot partition is only written while a setting or a savegame is
@@ -90,19 +90,20 @@ the console:
 | 2 | 400x300 | square |
 | 3 | 512x384 | square |
 | 4 | 640x400 | 4:3, tall pixels |
-| 5 | **640x480** | square (the default) |
-| 6 | 800x600 | square |
+| 5 | 640x480 | square |
+| 6 | **800x600** | square (the default: an exact 2x on 1920x1200) |
 | 7 | 1024x768 | square |
 | 8 | 1280x960 | square (the renderer's limit is 1280x1024) |
 
 How the picture is put on the screen is `RQUAKE_FIT` in `rquake.env`:
 
-* `native` (the default, for now): **1:1**, centred. 640x480 on a
-  1920x1200 screen is a 640x480 box in the middle. Scaling costs nothing,
-  so what you see is what the renderer costs.
-* `aspect`: 4:3 at the screen's full height, as Raspberry DOOM does it.
-  On 1920x1200, **800x600 is an exact 2x** (1600x1200), 320x240 an exact
-  5x and 400x300 an exact 4x; other sizes are smoothly filtered.
+* `aspect` (the default): 4:3 at the screen's full height, as Raspberry
+  DOOM does it. On 1920x1200, **800x600 is an exact 2x** (1600x1200, every
+  game pixel a 2x2 block), 320x240 an exact 5x and 400x300 an exact 4x;
+  other sizes are smoothly filtered.
+* `native`: **1:1**, centred: 800x600 on a 1920x1200 screen is an
+  800x600 box in the middle. Scaling then costs almost nothing, so this is
+  the test bed for measuring what the renderer costs at each resolution.
 * `square`: whole-number square pixels.
 
 ### Finding the resolution cap
@@ -122,24 +123,33 @@ timedemo demo1
 vsync on it is capped at the screen's refresh rate); the result line
 gives frames, seconds and FPS. `vid_vsync 1` puts vsync back.
 
+On a Pi 4 (1.5 GHz) at 800x600, the panel shows about 8.5 ms of the
+16.6 ms frame spent drawing in demo scenes, and gameplay holds 60 FPS.
 For reference, a development PC (one x86 core) draws demo1 at 1397 FPS
-at 320x200, 496 at 640x480, 393 at 800x600 and 164 at 1280x960, in the
-same 1:1 setup; the Pi 4's Cortex-A72 is several times slower.
+at 320x200, 496 at 640x480, 393 at 800x600 and 164 at 1280x960, 1:1.
 
 ## Controls
 
-id's original defaults (Options > Customize controls changes them):
+A modern layout on top of id's defaults: WASD, always run, and the mouse
+always looks (it never walks). Options > Customize controls rebinds any
+of them; **Reset to defaults** brings this layout back.
 
 | Action | Keys / mouse |
 |--------|--------------|
-| Move / turn | arrow keys; `,` / `.` strafe; `Alt` + arrows strafe |
-| Fire | `Ctrl`, left mouse button |
-| Jump | `Space`, `Enter` |
-| Run | hold `Shift` (or Options > Always Run) |
-| Mouse look | hold `\` or the middle mouse button (or bind `+mlook`) |
+| Walk forward / back | `W` / `S` (also the arrow keys) |
+| Strafe left / right | `A` / `D` |
+| Look / turn | the mouse (always: `freelook 1`), or `←` / `→` |
+| Fire | left mouse button, or `Ctrl` |
+| Jump / swim up | `Space`, right mouse button, `Enter` |
+| Swim down | `C` |
+| Run | always on (Options > Always Run) |
 | Weapons | `1`-`8`, `/` next weapon |
 | Menu / console | `Esc` / `` ` `` |
 | Quicksave / quickload | `F6` / `F9` |
+
+Mouse speed starts at 4 (id's default was 3). `freelook 0` in the
+console gives back id's original mouse, which walks forward and back
+unless the mouse-look key is held.
 
 ## Settings: `rquake.env`
 

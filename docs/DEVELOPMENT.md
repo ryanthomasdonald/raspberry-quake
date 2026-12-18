@@ -2,23 +2,27 @@
 
 ## Where things stand
 
-**First pass (the Pi 4 test bed).** WinQuake's software renderer runs
-64-bit and C-only on src/platform (DRM/KMS, evdev, ALSA), from the
-user's own Quake CD image. Verified on a development PC (x86-64, the PPM
-fake panel and WAV audio): the v1.06 CD unpacks byte-identical paks,
-demo1-3 play, every video mode from 320x200 to 1280x960 runs `timedemo`,
-the CD music and the effects mix without clipping, the verbose stats
-panel draws over the 1:1 frame. **Not yet run on a Pi.**
+**Playable on a Pi 4 (verified by the user on hardware).** WinQuake's
+software renderer runs 64-bit and C-only on src/platform (DRM/KMS,
+evdev, ALSA), from the user's own Quake CD image: video, effects and CD
+music on the jack, keyboard and mouse, every video mode 1:1. 800x600
+held 60 FPS through E1M1 on Hard (RENDER about 8.5 ms, 35 C at
+1500 MHz), so it is the default, at an exact 2x (`RQUAKE_FIT=aspect`).
+Defaults since then: WASD, always run, `freelook 1`, mouse speed 4.
+
+First boot found two bugs (fixed): the launcher didn't load the jack's
+driver (snd-bcm2835: Raspberry DOOM's launcher does), and Quake crashed
+when no sound output existed (S_Init read shm after SNDDMA_Init failed).
 
 The hardware layer and the Buildroot tree come from Raspberry DOOM
 (v1.8.0), where every choice was proven on a Pi 4: kernel and GPU
 firmware pins (the silent-jack fix), read-only root, FAT boot partition
 written only through `bootrw.h`, quiet boot, the launcher's structure.
 
-### On the first Pi boot, check
+### On a Pi boot, check
 
-1. The card boots to Quake's demos at 640x480, 1:1 in the middle of the
-   screen, with the verbose stats panel (FPS 60, frame times).
+1. The card boots to Quake's demos at 800x600, 2x (1600x1200) in the
+   middle of the screen, with the verbose stats panel (FPS 60).
 2. Sound effects and CD music on the jack (`RQUAKE_AUDIO_CARD`).
 3. Keyboard and mouse (Esc for the menu, the console with `` ` ``).
 4. Options > Video Options: every mode switches without a crash.
@@ -90,10 +94,15 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 * **`pkill -f rquake` kills the test script too** when its own command
   line contains the name: use `pkill -x rquake`.
 
+* **Defaults go after id's `default.cfg`.** `Cmd_Exec_f` inserts the
+  modern layout right after it (WASD, always run, freelook, sensitivity
+  4), so a fresh card and Reset to defaults get it, and the player's own
+  `config.cfg` still wins. `freelook` (saved) is a cvar of ours: the mouse
+  looks as if `+mlook` were held.
+
 ## Next
 
-* Run it on a Pi 4 (above), find the cap, pick the default mode and fit.
-* Modern default controls (WASD + mouse look) for a fresh config.
+* Performance in complex scenes at 800x600 (the user's play test).
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
 * The Pi 5 image (Raspberry DOOM's pi5 defconfig and board files).

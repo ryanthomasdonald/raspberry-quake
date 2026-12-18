@@ -58,7 +58,7 @@ static vmode_t	vid_modes[] =
 	{ 1280, 960 },
 };
 #define	NUM_MODES	(int)(sizeof(vid_modes) / sizeof(vid_modes[0]))
-#define	DEFAULT_MODE	5		// 640x480
+#define	DEFAULT_MODE	6		// 800x600: an exact 2x (1600x1200) on 1920x1200
 
 static int		num_usable;		// modes that fit on this screen
 static int		current_mode = -1;
@@ -68,8 +68,8 @@ static byte		vid_current_palette[768];
 static rv_info	display;
 static int		video_up;
 
-cvar_t	vid_mode = {"vid_mode", "5", true};
-cvar_t	_vid_default_mode = {"_vid_default_mode", "5", true};
+cvar_t	vid_mode = {"vid_mode", "6", true};
+cvar_t	_vid_default_mode = {"_vid_default_mode", "6", true};
 // vsync: on from RQUAKE_VSYNC; "vid_vsync 0" in the console for
 // benchmarks (timedemo is otherwise capped at the screen's refresh rate)
 cvar_t	vid_vsync = {"vid_vsync", "1"};
@@ -225,7 +225,7 @@ void VID_Init (unsigned char *palette)
 	Cvar_RegisterVariable (&_vid_default_mode);
 	Cvar_RegisterVariable (&vid_vsync);
 
-	// the starting mode: -mode N, RQUAKE_VIDMODE, or 640x480 (config.cfg's
+	// the starting mode: -mode N, RQUAKE_VIDMODE, or 800x600 (config.cfg's
 	// vid_mode then takes over, once it has been read)
 	m = DEFAULT_MODE;
 	if ((e = getenv ("RQUAKE_VIDMODE")) && *e)
@@ -235,11 +235,9 @@ void VID_Init (unsigned char *palette)
 	if (m < 0 || m >= NUM_MODES)
 		m = DEFAULT_MODE;
 
+	// (RQUAKE_FIT: 4:3 at the screen's full height by default; "native"
+	// is the 1:1 performance test bed)
 	rv_default_config (&cfg, vid_modes[m].width, vid_modes[m].height);
-	// the first pass is the performance test bed: 1:1 unless RQUAKE_FIT
-	// says otherwise
-	if (!getenv ("RQUAKE_FIT") || !*getenv ("RQUAKE_FIT"))
-		cfg.fit = RS_FIT_NATIVE;
 	if (rv_init (&cfg) < 0)
 		Sys_Error ("VID_Init: could not open a display");
 	video_up = 1;
@@ -391,7 +389,13 @@ static void VID_MenuDraw (void)
 	}
 	y += row * 8 + 12;
 	M_Print (16, y, "Enter: switch to the mode");
-	M_Print (16, y + 8, "Shown 1:1 on the screen (RQUAKE_FIT)");
+	// how the current mode is put on the screen
+	if (display.img_w == (int)vid.width && display.img_h == (int)vid.height)
+		sprintf (text, "Shown 1:1 (RQUAKE_FIT)");
+	else
+		sprintf (text, "Shown at %dx%d, %s", display.img_w, display.img_h,
+				 display.filtered ? "smoothed" : "exact");
+	M_Print (16, y + 8, text);
 }
 
 static void VID_MenuKey (int key)
@@ -441,6 +445,9 @@ Input: keyboard and mouse from evdev
 */
 
 cvar_t	m_filter = {"m_filter", "0"};
+// RQUAKE: mouse look always on (as if the mouse-look key were held down):
+// the mouse only turns and looks up and down, it never walks
+cvar_t	freelook = {"freelook", "1", true};
 
 static int		input_up;
 static float	mouse_x, mouse_y, old_mouse_x, old_mouse_y;
@@ -568,6 +575,7 @@ void Force_CenterView_f (void)
 void IN_Init (void)
 {
 	Cvar_RegisterVariable (&m_filter);
+	Cvar_RegisterVariable (&freelook);
 	Cmd_AddCommand ("force_centerview", Force_CenterView_f);
 	IN_StartInput ();
 }
@@ -586,6 +594,8 @@ void IN_Commands (void)
 
 void IN_MouseMove (usercmd_t *cmd)
 {
+	int		mlook = (in_mlook.state & 1) || freelook.value;
+
 	if (m_filter.value)
 	{
 		mouse_x = (mx + old_mouse_x) * 0.5;
@@ -604,15 +614,15 @@ void IN_MouseMove (usercmd_t *cmd)
 	mouse_y *= sensitivity.value;
 
 // add mouse X/Y movement to cmd
-	if ( (in_strafe.state & 1) || (lookstrafe.value && (in_mlook.state & 1) ))
+	if ( (in_strafe.state & 1) || (lookstrafe.value && mlook))
 		cmd->sidemove += m_side.value * mouse_x;
 	else
 		cl.viewangles[YAW] -= m_yaw.value * mouse_x;
 
-	if (in_mlook.state & 1)
+	if (mlook)
 		V_StopPitchDrift ();
 
-	if ( (in_mlook.state & 1) && !(in_strafe.state & 1))
+	if ( mlook && !(in_strafe.state & 1))
 	{
 		cl.viewangles[PITCH] += m_pitch.value * mouse_y;
 		if (cl.viewangles[PITCH] > 80)
