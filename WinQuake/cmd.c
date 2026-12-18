@@ -299,7 +299,24 @@ void Cmd_Exec_f (void)
 		return;
 	}
 	Con_Printf ("execing %s\n",Cmd_Argv(1));
-	
+
+	// RQUAKE: modern defaults, run right after id's default.cfg (so they
+	// apply on a fresh card and on Options > Reset to defaults, and the
+	// player's own config.cfg, run after them, still wins): WASD, always
+	// run, mouse look only (the mouse never walks), mouse speed 4 (two
+	// clicks up from id's 3).
+	if (!Q_strcasecmp (Cmd_Argv(1), "default.cfg"))
+		Cbuf_InsertText (
+			"bind w +forward\n"
+			"bind s +back\n"
+			"bind a +moveleft\n"
+			"bind d +moveright\n"
+			"bind MOUSE2 +jump\n"
+			"cl_forwardspeed 400\n"
+			"cl_backspeed 400\n"
+			"sensitivity 4\n"
+			"lookspring 0\n"
+			"freelook 1\n");
 	Cbuf_InsertText (f);
 	Hunk_FreeToLowMark (mark);
 }

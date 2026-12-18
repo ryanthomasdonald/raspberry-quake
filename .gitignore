@@ -22,3 +22,26 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# Quake game data and disc images: copyrighted, never committed.
+# (The source release is GPL; the data is not. Users bring their own disc.)
+*.bin
+*.cue
+*.iso
+*.img
+*.ccd
+*.sub
+*.pak
+*.PAK
+*.raw
+*.ogg
+/id1/
+/hipnotic/
+/rogue/
+
+# Build output
+/.buildroot/
+/output-*/
+/dist/
+build-*/
+*.o

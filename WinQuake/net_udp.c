@@ -25,6 +25,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netdb.h>
+#include <arpa/inet.h>
+#include <unistd.h>
 #include <sys/param.h>
 #include <sys/ioctl.h>
 #include <errno.h>
@@ -37,8 +39,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libc.h>
 #endif
 
-extern int gethostname (char *, int);
-extern int close (int);
 
 extern cvar_t hostname;
 
@@ -64,9 +64,16 @@ int UDP_Init (void)
 		return -1;
 
 	// determine my name & address
+	// RQUAKE: a machine whose own name doesn't resolve (no network, no
+	// /etc/hosts entry) has no address but loopback; id's code crashed
+	buff[0] = 0;
 	gethostname(buff, MAXHOSTNAMELEN);
+	buff[MAXHOSTNAMELEN - 1] = 0;
 	local = gethostbyname(buff);
-	myAddr = *(int *)local->h_addr_list[0];
+	if (local && local->h_addr_list[0])
+		myAddr = *(int *)local->h_addr_list[0];
+	else
+		myAddr = htonl(INADDR_LOOPBACK);
 
 	// if the quake hostname isn't set, set it to the machine name
 	if (Q_strcmp(hostname.string, "UNNAMED") == 0)
@@ -76,7 +83,10 @@ int UDP_Init (void)
 	}
 
 	if ((net_controlsocket = UDP_OpenSocket (0)) == -1)
-		Sys_Error("UDP_Init: Unable to open control socket\n");
+	{	// RQUAKE: no network: single player only, not a fatal error
+		Con_Printf("UDP_Init: Unable to open control socket\n");
+		return -1;
+	}
 
 	((struct sockaddr_in *)&broadcastaddr)->sin_family = AF_INET;
 	((struct sockaddr_in *)&broadcastaddr)->sin_addr.s_addr = INADDR_BROADCAST;

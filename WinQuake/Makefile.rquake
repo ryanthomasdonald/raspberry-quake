@@ -1,0 +1,111 @@
+################################################################
+#
+# Raspberry Quake build of WinQuake (the software renderer), C only.
+#
+# id's svgalib video/input, OSS sound and CD-ROM backends are replaced
+# by vid_rquake.c, snd_rquake.c and cd_rquake.c on top of the platform
+# layer in src/platform (shared with Raspberry DOOM), and sys_rquake.c.
+# The x86 assembly is not used (id386 is 0 on every other CPU).
+#
+#   make -f Makefile.rquake             DRM/KMS build (the real thing;
+#                                       needs libdrm and alsa-lib)
+#   make -f Makefile.rquake VIDEO=ppm   host build that renders to PPM
+#                                       files and records sound to a WAV,
+#                                       for testing on a PC
+#
+# Also builds rquake-cd (src/cd), which unpacks the game from the user's
+# Quake CD image.
+#
+# Cross-compiling (Buildroot) only needs CC, CFLAGS, PKG_CONFIG,
+# PLATFORM_DIR and CD_DIR overridden.
+#
+################################################################
+
+CC		?= gcc
+PKG_CONFIG	?= pkg-config
+PLATFORM_DIR	?= ../src/platform
+CD_DIR		?= ../src/cd
+VIDEO		?= drm
+ifeq ($(VIDEO),drm)
+AUDIO		?= alsa
+else
+AUDIO		?= wav
+endif
+O		?= build-$(VIDEO)
+
+CFLAGS		?= -O2 -g
+# -fno-strict-aliasing: 1996 code type-puns freely.
+# -fcommon: several globals are defined in more than one file.
+# -fwrapv: make signed overflow wrap, as the original compilers did.
+# -fsigned-char: written for x86, where char is signed (it isn't on ARM).
+# (-std: gnu99 for id's code, gnu11 for the platform layer and src/cd;
+#  set per file below.)
+# -fno-aggressive-loop-optimizations: Quake walks arrays past their
+#  declared bounds on purpose (dataofs[4] in a variable-length lump, 2-D
+#  arrays as flat ones); never let the optimiser cut those loops short.
+QCFLAGS		:= -fno-strict-aliasing -fcommon -fwrapv -fsigned-char \
+		   -fno-aggressive-loop-optimizations \
+		   -I. -I$(PLATFORM_DIR) -I$(PLATFORM_DIR)/.. -I$(CD_DIR) \
+		   -Wall -Wno-unused -Wno-parentheses -Wno-pointer-sign \
+		   -Wno-missing-braces -Wno-misleading-indentation \
+		   -Wno-dangling-else -Wno-format-overflow \
+		   -Wno-stringop-overflow -Wno-maybe-uninitialized \
+		   -Wno-format-truncation -Wno-array-bounds \
+		   -Werror=implicit-function-declaration \
+		   -Werror=int-conversion -Werror=pointer-to-int-cast \
+		   -Werror=int-to-pointer-cast -Werror=return-type \
+		   -MMD -MP
+override CFLAGS	+= $(QCFLAGS)
+LIBS		:= -lm -lpthread
+ifeq ($(AUDIO),alsa)
+override CFLAGS	+= $(shell $(PKG_CONFIG) --cflags alsa)
+LIBS		+= $(shell $(PKG_CONFIG) --libs alsa)
+endif
+ifeq ($(VIDEO),drm)
+override CFLAGS	+= $(shell $(PKG_CONFIG) --cflags libdrm)
+LIBS		+= $(shell $(PKG_CONFIG) --libs libdrm)
+endif
+
+QUAKE = cl_demo cl_input cl_main cl_parse cl_tent chase cmd common console \
+	crc cvar draw d_edge d_fill d_init d_modech d_part d_polyse d_scan \
+	d_sky d_sprite d_surf d_vars d_zpoint host host_cmd keys menu \
+	mathlib model net_dgrm net_loop net_main net_vcr net_udp net_bsd \
+	nonintel pr_cmds pr_edict pr_exec r_aclip r_alias r_bsp r_light \
+	r_draw r_efrag r_edge r_misc r_main r_sky r_sprite r_surf r_part \
+	r_vars screen sbar sv_main sv_phys sv_move sv_user zone view wad \
+	world snd_dma snd_mem snd_mix \
+	sys_rquake vid_rquake snd_rquake cd_rquake
+PLATFORM = scale video_$(VIDEO) present_queue input_evdev mixer \
+	audio_$(AUDIO) stats
+CD = disc lha
+
+OBJS	:= $(QUAKE:%=$(O)/%.o) $(PLATFORM:%=$(O)/platform_%.o) \
+	   $(CD:%=$(O)/disc_%.o)
+CDOBJS	:= $(O)/disc_rquake-cd.o $(O)/disc_disc.o $(O)/disc_lha.o
+
+all: $(O)/rquake $(O)/rquake-cd
+
+$(O)/rquake: $(OBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@ $(LIBS)
+
+$(O)/rquake-cd: $(CDOBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) $(CDOBJS) -o $@
+
+$(O)/%.o: %.c | $(O)
+	$(CC) $(CFLAGS) -std=gnu99 -c $< -o $@
+
+$(O)/platform_%.o: $(PLATFORM_DIR)/%.c | $(O)
+	$(CC) $(CFLAGS) -std=gnu11 -c $< -o $@
+
+$(O)/disc_%.o: $(CD_DIR)/%.c | $(O)
+	$(CC) $(CFLAGS) -std=gnu11 -c $< -o $@
+
+$(O):
+	mkdir -p $@
+
+-include $(OBJS:.o=.d) $(CDOBJS:.o=.d)
+
+clean:
+	rm -rf build-*
+
+.PHONY: all clean

@@ -1,0 +1,20 @@
+# Raspberry Quake release image: appended to the board's defconfig by
+# "RQUAKE_RELEASE=1 scripts/build.sh" (later lines win). The development
+# image keeps the root login (password "quake"), SSH, the serial console,
+# networking and the debug tools; a release has none of them: the machine
+# runs Quake and nothing else.
+
+# No login anywhere: root's password is locked ("*"), and post-build.sh
+# drops the serial console's getty (it sees this option unset).
+# BR2_TARGET_ENABLE_ROOT_LOGIN is not set
+BR2_TARGET_GENERIC_ROOT_PASSWD=""
+# BR2_TARGET_GENERIC_GETTY is not set
+
+# No network (no DHCP wait at boot), no SSH server
+BR2_SYSTEM_DHCP=""
+# BR2_PACKAGE_DROPBEAR is not set
+
+# No bring-up/debug tools
+# BR2_PACKAGE_EVTEST is not set
+# BR2_PACKAGE_ALSA_UTILS is not set
+# BR2_PACKAGE_LIBDRM_INSTALL_TESTS is not set

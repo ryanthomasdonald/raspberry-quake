@@ -1,0 +1,5 @@
+# Raspberry Quake kernel tweaks on top of bcm2711_defconfig.
+# (Kept deliberately small during bring-up; boot-time trimming comes later.)
+
+# No penguin logo on the panel at boot.
+# CONFIG_LOGO is not set

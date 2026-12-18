@@ -1,0 +1,9 @@
+config BR2_PACKAGE_RQUAKE_QUAKE
+	bool "rquake-quake"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_ALSA_LIB
+	help
+	  id Software's WinQuake (software renderer), ported to DRM/KMS,
+	  evdev and ALSA, plus rquake-cd, which unpacks the game from the
+	  user's Quake CD image (BIN/CUE) and plays its music tracks.

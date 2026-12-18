@@ -1,0 +1,89 @@
+# Raspberry Quake - Raspberry Pi 4 (BCM2711, Cortex-A72), HDMI output.
+# The main target. (Carried over from Raspberry DOOM, where every choice
+# below was proven on hardware.)
+BR2_aarch64=y
+BR2_cortex_a72=y
+
+# Toolchain: prebuilt Bootlin glibc toolchain (saves ~30 min per clean build)
+BR2_TOOLCHAIN_EXTERNAL=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_AARCH64_GLIBC_STABLE=y
+
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/common/patches"
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+
+# System
+BR2_TARGET_GENERIC_HOSTNAME="raspberry-quake"
+BR2_TARGET_GENERIC_ISSUE="Raspberry Quake"
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV=y
+# Development image: root password for the serial console / SSH.
+# Remove this (and dropbear below) for a locked-down release image.
+BR2_TARGET_GENERIC_ROOT_PASSWD="quake"
+BR2_SYSTEM_DHCP="eth0"
+BR2_TARGET_GENERIC_GETTY_PORT="ttyAMA0"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/common/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/common/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/common/post-image.sh"
+
+# Kernel: Raspberry Pi fork, rpi-6.18.y (6.18.65), the exact commit Raspberry
+# Pi built and released together with the GPU firmware we ship
+# (raspberrypi/firmware 46c2fa4). The 6.12 branch left the Pi 4 headphone
+# jack silent; Raspberry Pi OS runs 6.18.
+# Fetched with git (shallow, by commit) rather than as a GitHub tarball.
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_GIT=y
+BR2_LINUX_KERNEL_CUSTOM_REPO_URL="https://github.com/raspberrypi/linux.git"
+BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION="0509e035d8a0b97252df818d154518845decc210"
+BR2_LINUX_KERNEL_DEFCONFIG="bcm2711"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/common/linux.fragment"
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_INTREE_DTS_NAME="broadcom/bcm2711-rpi-4-b broadcom/bcm2711-rpi-400"
+BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
+
+# Boot partition files. DTBs and overlays come from the kernel build above
+# (see board/common/linux-overlays.mk), not from the firmware snapshot.
+BR2_PACKAGE_RPI_FIRMWARE=y
+BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI4=y
+# GPU firmware matched to our kernel (the rpi-firmware pin is ~1 year older)
+BR2_PACKAGE_RQUAKE_PI4_FIRMWARE=y
+BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/pi4/config.txt"
+BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE="$(BR2_EXTERNAL_RASPBERRY_QUAKE_PATH)/board/pi4/cmdline.txt"
+# BR2_PACKAGE_RPI_FIRMWARE_INSTALL_DTBS is not set
+# BR2_PACKAGE_RPI_FIRMWARE_INSTALL_DTB_OVERLAYS is not set
+
+# Userspace
+BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
+# xz: the Pi kernel compresses its modules (.ko.xz); without this kmod is
+# built without xz support and *no* module (vc4 display driver included)
+# can be loaded.
+BR2_PACKAGE_XZ=y
+BR2_PACKAGE_KMOD=y
+BR2_PACKAGE_KMOD_TOOLS=y
+BR2_PACKAGE_LIBDRM=y
+# fsck.fat: the boot partition is checked at every start (see inittab)
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_ALSA_LIB=y
+BR2_PACKAGE_RQUAKE_QUAKE=y
+
+# Bring-up/debug tools (drop for release)
+BR2_PACKAGE_EVTEST=y
+# Standard ALSA tools for checking sound by hand:
+#   aplay -D hw:Headphones /usr/share/rquake/test-tone.wav
+#   speaker-test -D hw:Headphones -c 2 -t sine
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y
+BR2_PACKAGE_ALSA_UTILS_AMIXER=y
+BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
+BR2_PACKAGE_LIBDRM_INSTALL_TESTS=y
+BR2_PACKAGE_DROPBEAR=y
+
+# Images
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_SIZE="256M"
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_KMOD_XZ=y
+BR2_PACKAGE_HOST_MTOOLS=y
