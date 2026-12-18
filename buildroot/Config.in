@@ -1,0 +1,4 @@
+menu "Raspberry Quake"
+source "$BR2_EXTERNAL_RASPBERRY_QUAKE_PATH/package/rquake-quake/Config.in"
+source "$BR2_EXTERNAL_RASPBERRY_QUAKE_PATH/package/rquake-pi4-firmware/Config.in"
+endmenu

@@ -1,0 +1,140 @@
+#!/bin/sh
+# rquake-launch - started by init on tty1.
+#
+# Reads the settings from /boot/rquake.env (on the FAT partition, so it
+# can be edited from any PC), finds the user's Quake CD image in
+# /boot/CD, unpacks the game from it into /boot/Quake the first time
+# (rquake-cd), and runs Quake. Quake plays the CD music straight from the
+# image.
+#
+# Quitting Quake gives a maintenance login on the panel on a development
+# image; a release image just starts Quake again. Program output goes to
+# /tmp/rquake.log (its last lines are shown on screen if Quake fails).
+
+# Settings files are shell code. A file with a syntax error (an unclosed
+# quote, say, after editing it by hand) would stop this shell outright,
+# and init would restart it forever: check first, and skip a bad file.
+source_checked() {
+	[ -r "$1" ] || return 0
+	if sh -n "$1" 2>/dev/null; then
+		. "$1"
+	else
+		echo "rquake-launch: $1 has a syntax error; ignoring it" >&2
+		echo "rquake-launch: $1 has a syntax error; ignoring it" >> /tmp/rquake-boot.log
+	fi
+}
+source_checked /boot/rquake.env
+
+# Exported so Quake (src/platform) sees them.
+export RQUAKE_ROTATE RQUAKE_FIT RQUAKE_MODE RQUAKE_VSYNC RQUAKE_DRM_DEVICE \
+	RQUAKE_DISPLAY_WAIT RQUAKE_STATS RQUAKE_VIDMODE RQUAKE_SCALE_BANDS \
+	RQUAKE_AUDIO RQUAKE_AUDIO_CARD RQUAKE_AUDIO_HW_DB RQUAKE_AUDIO_LATENCY_MS \
+	RQUAKE_AUDIO_DEVICE
+
+CD_DIR=/boot/CD
+GAME_DIR=/boot/Quake
+export HOME=/boot/Quake
+
+# The boot partition is mounted read-only (fstab) and made writable only
+# while a file is written: Quake does so itself (bootrw.h, given
+# RQUAKE_BOOT_MOUNT), this script with boot_rw. Only on the device (never
+# remount a PC's /boot while testing on one).
+if [ -e /etc/rquake-version ]; then
+	export RQUAKE_BOOT_MOUNT=/boot
+fi
+boot_rw() {	# boot_rw rw|ro
+	[ -n "${RQUAKE_BOOT_MOUNT:-}" ] && mount -o "remount,$1" "$RQUAKE_BOOT_MOUNT" 2>/dev/null
+	return 0
+}
+
+echo "rquake-launch: started at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/rquake-boot.log
+
+# A black, cursor-less console between programs.
+blank() { printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null; }
+# A message on the screen (white text on the black console).
+say() {
+	{
+		printf '\033[2J\033[H\033[?25l\n\n'
+		for line in "$@"; do
+			printf '    %s\n' "$line"
+		done
+	} > /dev/tty1 2>/dev/null
+}
+cpu_governor() {
+	for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+		[ -w "$g" ] && echo "$1" > "$g" 2>/dev/null
+	done
+}
+
+# The disc image: the first .cue in /boot/CD.
+find_cue() { /usr/bin/rquake-cd find "$CD_DIR" 2>/dev/null; }
+
+no_disc() {
+	say "RASPBERRY QUAKE: NO QUAKE CD FOUND" "" \
+	    "There is no Quake CD image in the CD folder." "" \
+	    "Put the SD card in a computer, open the RQUAKEBOOT drive and" \
+	    "copy your Quake CD image into its CD folder: the .cue file" \
+	    "and the .bin file(s) it names (a BIN/CUE image of the original" \
+	    "CD, music tracks included). Then put the card back and power on."
+	sleep 60
+}
+
+# Unpack the game from the disc image, once. (Checked at every start: a
+# power cut mid-way leaves no half-written pak, so it just runs again.)
+install_game() {
+	cue=$1
+	[ -r "$GAME_DIR/id1/pak0.pak" ] && return 0
+	say "RASPBERRY QUAKE" "" "Unpacking Quake from your CD image:" "$cue" "" \
+	    "This happens once and takes a few seconds."
+	boot_rw rw
+	/usr/bin/rquake-cd install "$cue" "$GAME_DIR" > /tmp/rquake-cd.log 2>&1
+	st=$?
+	sync
+	boot_rw ro
+	if [ $st -ne 0 ] || [ ! -r "$GAME_DIR/id1/pak0.pak" ]; then
+		say "RASPBERRY QUAKE: THE CD IMAGE COULD NOT BE UNPACKED" "" \
+		    "$cue" "" "$(tail -n 4 /tmp/rquake-cd.log)" "" \
+		    "Check that the .bin file next to it is complete (the same" \
+		    "size as on your computer). Trying again in a minute."
+		sleep 60
+		return 1
+	fi
+	return 0
+}
+
+run_quake() {
+	cue=$1
+	cpu_governor "${RQUAKE_CPU_GOVERNOR:-performance}"
+	blank
+	# shellcheck disable=SC2086 # RQUAKE_ARGS is deliberately word-split
+	RQUAKE_CD="$cue" /usr/games/rquake -basedir "$GAME_DIR" $RQUAKE_ARGS \
+		> /tmp/rquake.log 2>&1
+	st=$?
+	boot_rw ro	# (in case Quake died mid-write)
+	cpu_governor ondemand
+	if [ $st -ne 0 ]; then
+		printf '\033[?25h' > /dev/tty1 2>/dev/null
+		echo "rquake-launch: Quake exited with status $st:" >&2
+		tail -n 15 /tmp/rquake.log >&2
+		sleep 10
+	fi
+	return $st
+}
+
+cue=$(find_cue)
+if [ -z "$cue" ] && [ ! -r "$GAME_DIR/id1/pak0.pak" ]; then
+	no_disc
+	exit 0		# (init restarts the launcher: it looks again)
+fi
+if [ -n "$cue" ]; then
+	install_game "$cue" || exit 0
+fi
+
+run_quake "$cue"
+status=$?
+printf '\033[?25h' > /dev/tty1 2>/dev/null
+# (not on a release image: it has no login; init restarts the launcher)
+if [ $status -eq 0 ] && [ ! -e /etc/rquake-release ]; then
+	exec /sbin/getty -L tty1 0 vt100
+fi
+exit 0

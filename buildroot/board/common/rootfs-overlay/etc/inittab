@@ -1,0 +1,36 @@
+# /etc/inittab - Raspberry Quake
+#
+# BusyBox init. The system does exactly one thing: run the launcher on the
+# display (tty1). A serial login on the debug UART is kept for
+# development; SSH is also available while we are in bring-up.
+
+# Startup the system
+# The root filesystem stays read-only (the kernel mounts it so), so
+# pulling the power can't damage it; /tmp, /run and logs are in RAM. Only
+# the FAT boot partition (/boot: the CD image, game data, settings, saves) is written, and it
+# is checked and repaired before it is mounted: a power cut can leave it
+# marked dirty, or leave a half-written temporary file's clusters behind.
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm
+::sysinit:/sbin/fsck.fat -a -w /dev/mmcblk0p1
+::sysinit:/bin/mount -a
+::sysinit:/bin/mkdir -p /run/lock/subsys
+null::sysinit:/bin/ln -sf /proc/self/fd /dev/fd
+null::sysinit:/bin/ln -sf /proc/self/fd/0 /dev/stdin
+null::sysinit:/bin/ln -sf /proc/self/fd/1 /dev/stdout
+null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
+::sysinit:/bin/hostname -F /etc/hostname
+::sysinit:/etc/init.d/rcS
+
+# The one and only application. Respawned if it ever exits.
+tty1::respawn:/usr/bin/rquake-launch
+
+# Debug serial console. The port is set per board by post-build.sh from
+# BR2_TARGET_GENERIC_GETTY_PORT (Pi 5: ttyAMA10, the 3-pin JST connector
+# between the HDMI ports; Pi 4: ttyAMA0 on GPIO 14/15).
+ttyAMA10::respawn:/sbin/getty -L ttyAMA10 115200 vt100
+
+::ctrlaltdel:/sbin/reboot
+
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

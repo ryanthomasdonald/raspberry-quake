@@ -1,0 +1,8 @@
+config BR2_PACKAGE_RQUAKE_PI4_FIRMWARE
+	bool "rquake-pi4-firmware"
+	depends on BR2_PACKAGE_RPI_FIRMWARE
+	help
+	  Raspberry Pi 4 GPU firmware (start4.elf, fixup4.dat) at a
+	  pinned raspberrypi/firmware commit matching our kernel's era,
+	  installed over the older copies from the rpi-firmware package.
+	  Fetches only the two files, not the whole firmware repository.

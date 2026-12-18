@@ -38,3 +38,10 @@ Temporary Items
 /id1/
 /hipnotic/
 /rogue/
+
+# Build output
+/.buildroot/
+/output-*/
+/dist/
+build-*/
+*.o

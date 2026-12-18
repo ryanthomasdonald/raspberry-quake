@@ -31,6 +31,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
 int		snd_scaletable[32][256];
 int 	*snd_p, snd_linear_count, snd_vol;
+
+// RQUAKE: Quake mixes hot: at the default volume (0.7) demo1's gunfire
+// alone measures -8.4 dBFS RMS and clips 3% of its samples, and the CD
+// music (mastered to about -16 dBFS RMS, peaking at full scale) is mixed
+// in on top. Both are lowered by 6 dB, keeping the original balance
+// between them: 128 here instead of 256 (cd_rquake.c does the same).
+#define	RQ_SFX_GAIN	128
 short	*snd_out;
 
 void Snd_WriteLinearBlastStereo16 (void);
@@ -74,7 +81,7 @@ void S_TransferStereo16 (int endtime)
 	HRESULT	hresult;
 #endif
 	
-	snd_vol = volume.value*256;
+	snd_vol = volume.value*RQ_SFX_GAIN;	// RQUAKE: headroom (see below)
 
 	snd_p = (int *) paintbuffer;
 	lpaintedtime = paintedtime;
@@ -164,7 +171,7 @@ void S_TransferPaintBuffer(int endtime)
 	out_mask = shm->samples - 1; 
 	out_idx = paintedtime * shm->channels & out_mask;
 	step = 3 - shm->channels;
-	snd_vol = volume.value*256;
+	snd_vol = volume.value*RQ_SFX_GAIN;	// RQUAKE: headroom (see below)
 
 #ifdef _WIN32
 	if (pDSBuf)

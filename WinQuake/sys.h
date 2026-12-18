@@ -36,6 +36,14 @@ int Sys_FileWrite (int handle, void *data, int count);
 int	Sys_FileTime (char *path);
 void Sys_mkdir (char *path);
 
+// RQUAKE: files the game writes (config.cfg, savegames, recorded demos)
+// go to the SD card's FAT partition, which stays read-only except while a
+// file is written. These make it writable, write to a temporary name and,
+// on close, flush it to the card and rename it into place: a power cut
+// leaves either the old file or the new one, never half of one.
+FILE *Sys_FOpenWrite (char *path, char *mode);
+void Sys_FCloseWrite (FILE *f);
+
 //
 // memory protection
 //
