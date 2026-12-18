@@ -283,3 +283,8 @@ int rv_resize(int src_w, int src_h, int fit)
         P.buffered = pq_start(show_frame, src_w, src_h) == 0;
     return 0;
 }
+
+void rv_set_vsync(int on)
+{
+    (void)on;   /* (the fake panel's pacing is RQUAKE_FAKE_VSYNC_HZ) */
+}

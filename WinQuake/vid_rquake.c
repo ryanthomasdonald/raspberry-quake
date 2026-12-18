@@ -70,6 +70,10 @@ static int		video_up;
 
 cvar_t	vid_mode = {"vid_mode", "5", true};
 cvar_t	_vid_default_mode = {"_vid_default_mode", "5", true};
+// vsync: on from RQUAKE_VSYNC; "vid_vsync 0" in the console for
+// benchmarks (timedemo is otherwise capped at the screen's refresh rate)
+cvar_t	vid_vsync = {"vid_vsync", "1"};
+static float	vsync_set = -1;
 
 // (menu.c's drawing helpers, which it doesn't declare in a header)
 void M_DrawPic (int x, int y, qpic_t *pic);
@@ -219,6 +223,7 @@ void VID_Init (unsigned char *palette)
 
 	Cvar_RegisterVariable (&vid_mode);
 	Cvar_RegisterVariable (&_vid_default_mode);
+	Cvar_RegisterVariable (&vid_vsync);
 
 	// the starting mode: -mode N, RQUAKE_VIDMODE, or 640x480 (config.cfg's
 	// vid_mode then takes over, once it has been read)
@@ -239,6 +244,8 @@ void VID_Init (unsigned char *palette)
 		Sys_Error ("VID_Init: could not open a display");
 	video_up = 1;
 	rv_get_info (&display);
+	Cvar_SetValue ("vid_vsync", (float)display.vsync);
+	vsync_set = vid_vsync.value;
 
 	num_usable = 0;
 	for (i = 0; i < NUM_MODES; i++)
@@ -313,6 +320,12 @@ void VID_Update (vrect_t *rects)
 	rv_present (vid.buffer);
 	rst_frame ();
 
+	if (vid_vsync.value != vsync_set)
+	{
+		vsync_set = vid_vsync.value;
+		rv_set_vsync (vsync_set != 0);
+		VID_StatsLines ();
+	}
 	if ((int)vid_mode.value != current_mode)
 	{
 		VID_SetMode ((int)vid_mode.value, vid_current_palette);

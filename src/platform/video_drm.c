@@ -582,3 +582,11 @@ int rv_resize(int src_w, int src_h, int fit)
         V.buffered = pq_start(show_frame, src_w, src_h) == 0;
     return 0;
 }
+
+void rv_set_vsync(int on)
+{
+    if (V.fd < 0)
+        return;
+    wait_flip();
+    V.vsync = on != 0;
+}

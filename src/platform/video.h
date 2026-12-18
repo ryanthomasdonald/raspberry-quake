@@ -60,6 +60,8 @@ void rv_shutdown(void);
  * screen) without reopening the display: Quake's video modes. The overlay
  * is dropped (set it again). Returns 0, or -1 (the old size stays). */
 int  rv_resize(int src_w, int src_h, int fit);
+/* Wait for vertical blank on present (1) or not (0), from now on. */
+void rv_set_vsync(int on);
 
 /* Draw `ov` (w x h screen pixels, premultiplied 0xAARRGGBB) over the top
  * right corner of the image on every following present, or nothing with

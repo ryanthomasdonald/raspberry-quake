@@ -59,7 +59,7 @@ FILES+=( Image rquake.env CD )
 	done
 	echo '		}'
 	echo '	}'
-	echo '	size = 512M'
+	echo '	size = 2G'
 	echo '}'
 	echo
 	echo 'image sdcard.img {'

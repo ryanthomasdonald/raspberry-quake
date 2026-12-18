@@ -1,0 +1,220 @@
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/title-dark.png">
+    <img src="docs/images/title-light.png" alt="Raspberry Quake" width="100%">
+  </picture>
+</h1>
+
+A single-purpose firmware image that turns a **Raspberry Pi 4** into a
+Quake machine. There is no desktop, no package manager and no
+general-purpose OS: the Pi boots a minimal [Buildroot](https://buildroot.org)
+Linux system whose only job is to run Quake fullscreen on the attached
+display, from **your own Quake CD**.
+
+The engine is id Software's original WinQuake source release (in
+`WinQuake/`), the software renderer, ported to talk directly to the
+kernel: DRM/KMS for video, evdev for keyboard and mouse, ALSA for sound.
+No X11, Wayland or SDL. The CD's music plays straight from the disc
+image. It shares its hardware layer (`src/platform`) and its Buildroot
+foundations with its sibling project,
+[Raspberry DOOM](https://github.com/ryanthomasdonald/raspberry-doom).
+
+> **Status: first pass, a performance test bed.** It builds, boots and
+> plays on a development machine; it has not yet run on a Pi. By default
+> every video mode is shown **1:1** (one game pixel per screen pixel) with
+> the stats overlay on, to find how high a resolution the Pi 4 can draw
+> at 60 FPS before choosing how to scale it. See
+> [Finding the resolution cap](#finding-the-resolution-cap).
+
+## Quick start
+
+You need a Raspberry Pi 4, a microSD card (4 GB or more), an HDMI
+monitor, a USB keyboard and mouse, headphones or speakers for the 3.5 mm
+jack, and **a BIN/CUE image of the Quake CD** (the game and its music
+tracks: the original id Software CD, v1.06, is what this is built
+around).
+
+1. **Build** the SD card image (see [Building](#building-the-sd-card-image)):
+   `scripts/build.sh`, then write `output-pi4/images/sdcard.img` to the
+   card with Raspberry Pi Imager ("Use custom") or `dd`.
+2. **Add your CD**: put the card in your PC, open the `RQUAKEBOOT` drive
+   and copy your disc image into its `CD` folder: the `.cue` file and the
+   `.bin` file(s) it names.
+3. **Play**: put the card in the Pi, connect everything, power on. The
+   first start unpacks the game from the CD image (a few seconds), then
+   Quake starts its demos. Press `Esc` for the menu.
+
+When you're done, just pull the plug: the root filesystem is read-only,
+and the boot partition is only written while a setting or a savegame is
+saved (to a temporary file, flushed, then renamed over the old one).
+
+## Your CD, and nothing else
+
+The Quake source code is GPL; the game's data is not, and isn't in this
+repository. Everything comes from your own disc image:
+
+* **The game.** The id Software CD keeps Quake inside `RESOURCE.1`, a
+  self-extracting LHA archive its DOS installer unpacks. `rquake-cd`
+  (`src/cd/`) reads the CUE sheet, the disc's ISO 9660 filesystem and the
+  archive, and unpacks `id1/pak0.pak` and `id1/pak1.pak` into the
+  `Quake` folder on the card, each checked against the archive's CRC.
+  Discs that keep `ID1/PAK0.PAK` as a plain file work too.
+* **The music.** The CD's audio tracks (2 to 11, the Nine Inch Nails
+  soundtrack) are already 44.1 kHz 16-bit stereo, the sound output's own
+  format, so Quake plays them straight from the BIN: no conversion, no
+  second copy on the card. Each map asks for its track, as it asked the
+  CD-ROM drive in 1996. The CD Music Volume slider sets their level.
+
+Tested with the v1.06 CD image (registered: all four episodes): both
+paks come out byte for byte identical to the reference copies.
+
+## Target hardware
+
+| Part    | |
+|---------|-|
+| Board   | **Raspberry Pi 4 Model B** (any RAM size) |
+| Display | **Any HDMI monitor** (the main target: 1920x1200) |
+| Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card |
+| Input   | USB keyboard + USB mouse |
+
+## Video modes
+
+Quake draws at any of these resolutions, chosen in **Options > Video
+Options** (the choice is saved in `config.cfg`) or with `vid_mode N` in
+the console:
+
+| `vid_mode` | Resolution | Pixels |
+|---|---|---|
+| 0 | 320x200 | 4:3, tall pixels (id's default) |
+| 1 | 320x240 | square |
+| 2 | 400x300 | square |
+| 3 | 512x384 | square |
+| 4 | 640x400 | 4:3, tall pixels |
+| 5 | **640x480** | square (the default) |
+| 6 | 800x600 | square |
+| 7 | 1024x768 | square |
+| 8 | 1280x960 | square (the renderer's limit is 1280x1024) |
+
+How the picture is put on the screen is `RQUAKE_FIT` in `rquake.env`:
+
+* `native` (the default, for now): **1:1**, centred. 640x480 on a
+  1920x1200 screen is a 640x480 box in the middle. Scaling costs nothing,
+  so what you see is what the renderer costs.
+* `aspect`: 4:3 at the screen's full height, as Raspberry DOOM does it.
+  On 1920x1200, **800x600 is an exact 2x** (1600x1200), 320x240 an exact
+  5x and 400x300 an exact 4x; other sizes are smoothly filtered.
+* `square`: whole-number square pixels.
+
+### Finding the resolution cap
+
+The stats overlay (`RQUAKE_STATS=verbose`, on by default) shows the frame
+rate, frame times, the CPU's clock, load, temperature and throttling, and
+the game's resolution and how it is placed. To measure a mode, open the
+console (`` ` ``) and type:
+
+```
+vid_vsync 0
+vid_mode 6
+timedemo demo1
+```
+
+`vid_vsync 0` lets the timedemo run as fast as the Pi can draw (with
+vsync on it is capped at the screen's refresh rate); the result line
+gives frames, seconds and FPS. `vid_vsync 1` puts vsync back.
+
+For reference, a development PC (one x86 core) draws demo1 at 1397 FPS
+at 320x200, 496 at 640x480, 393 at 800x600 and 164 at 1280x960, in the
+same 1:1 setup; the Pi 4's Cortex-A72 is several times slower.
+
+## Controls
+
+id's original defaults (Options > Customize controls changes them):
+
+| Action | Keys / mouse |
+|--------|--------------|
+| Move / turn | arrow keys; `,` / `.` strafe; `Alt` + arrows strafe |
+| Fire | `Ctrl`, left mouse button |
+| Jump | `Space`, `Enter` |
+| Run | hold `Shift` (or Options > Always Run) |
+| Mouse look | hold `\` or the middle mouse button (or bind `+mlook`) |
+| Weapons | `1`-`8`, `/` next weapon |
+| Menu / console | `Esc` / `` ` `` |
+| Quicksave / quickload | `F6` / `F9` |
+
+## Settings: `rquake.env`
+
+`rquake.env` on the boot partition is read at every start. The main
+settings: `RQUAKE_ARGS` (extra Quake arguments), `RQUAKE_FIT`,
+`RQUAKE_VIDMODE` (the mode before `config.cfg` is read), `RQUAKE_STATS`
+(`off`, `simple`, `verbose`), `RQUAKE_ROTATE`, `RQUAKE_AUDIO_CARD`
+(`Headphones`, `hdmi`, `usb`, `auto`), `RQUAKE_AUDIO_HW_DB`,
+`RQUAKE_MODE` (the display's own mode) and `RQUAKE_VSYNC`. Each is
+explained in the file.
+
+## SD card layout
+
+* **Partition 1 (FAT32, `RQUAKEBOOT`, 2 GB)**: firmware, kernel, device
+  trees, `rquake.env`, `CD/` (your disc image) and `Quake/id1/` (the
+  game unpacked from it, `config.cfg` and savegames). Readable from any
+  PC. 2 GB holds a full CD image with plenty to spare.
+* **Partition 2 (ext4)**: the root filesystem, mounted **read-only**.
+
+## Building the SD card image
+
+You need a Linux machine (or WSL2/VM) with the usual
+[Buildroot prerequisites](https://buildroot.org/downloads/manual/manual.html#requirement-mandatory)
+(`build-essential`, `rsync`, `cpio`, `unzip`, `bc`, `file`, `wget`,
+`libssl-dev`, ...).
+
+```bash
+scripts/build.sh
+```
+
+The first build downloads Buildroot (pinned and hash-checked), a prebuilt
+cross toolchain and the Raspberry Pi kernel, then builds everything; later
+builds are incremental (`scripts/build.sh rquake-quake-rebuild all` after
+changing the engine). The result is `output-pi4/images/sdcard.img`.
+Anything in the repository's `CD/` folder (never committed) is copied
+onto the card, so a development card can start with the game.
+
+This is a **development image**: it has a root login (password `quake`)
+on the serial console (GPIO 14/15, 115200 baud), over SSH (Ethernet,
+DHCP) and on the panel after Quake quits. Logs: `/tmp/rquake.log` and
+`/tmp/rquake-cd.log`. `RQUAKE_RELEASE=1 scripts/build.sh` builds a
+release image with none of that (`buildroot/configs/release.fragment`).
+
+### On a PC
+
+The engine also builds and runs on a Linux PC, drawing into PPM files and
+recording its sound to a WAV, for testing without a Pi:
+
+```bash
+make -C WinQuake -f Makefile.rquake VIDEO=ppm
+WinQuake/build-ppm/rquake-cd install CD/YOUR.cue /tmp/quake
+RQUAKE_FAKE_PANEL=1920x1200 RQUAKE_FAKE_FRAME=999999 RQUAKE_CD=CD/YOUR.cue \
+  WinQuake/build-ppm/rquake -basedir /tmp/quake -timedemoquit +vid_mode 6 +timedemo demo1
+```
+
+## Repository layout
+
+```
+WinQuake/                 id Software's WinQuake source (GPL-2.0), ported
+  Makefile.rquake         the build (DRM, or VIDEO=ppm on a PC)
+  sys_rquake.c            main loop, files (atomic writes to the card)
+  vid_rquake.c            video modes, the Video Options menu, input, stats
+  snd_rquake.c            Quake's sound mix -> the platform audio thread
+  cd_rquake.c             CD music from the disc image's audio tracks
+QW/, qw-qc/               QuakeWorld (not used yet)
+src/platform/             hardware layer, shared with Raspberry DOOM
+src/cd/                   CUE/BIN, ISO 9660, LHA; rquake-cd
+buildroot/                Buildroot external tree (BR2_EXTERNAL)
+CD/                       your disc image, for development cards (ignored)
+scripts/build.sh          one-command image build
+docs/DEVELOPMENT.md       development notes
+```
+
+## Licence
+
+The engine is id Software's GPL release of Quake (see `gnu.txt`); the
+platform layer and the rest of this repository are GPL-2.0 as well. Quake
+and its data are id Software's: bring your own CD.
