@@ -2,7 +2,9 @@
  * rquake-cd - the user's Quake CD image (BIN/CUE) in, a playable game out.
  *
  *   rquake-cd info CUE           what's on the disc (tracks, game data)
- *   rquake-cd install CUE DIR    unpack the game into DIR/id1/
+ *   rquake-cd install CUE DIR    unpack the game into DIR/id1/, then
+ *                                write DIR/id1/rquake-cd.txt (the mark of
+ *                                a complete install: see below)
  *   rquake-cd find DIR           print the first .cue in DIR (exit 1: none)
  *
  * The id Software CD keeps the game inside RESOURCE.1, a self-extracting
@@ -10,7 +12,9 @@
  * may hold ID1/PAK0.PAK as a plain file. Both are handled. Files are
  * written to a temporary name and renamed into place once complete and
  * checked (the archive's CRC), so pulling the power mid-way leaves no
- * half-written pak behind: the next start just does it again.
+ * half-written pak behind. rquake-cd.txt is written last, once every pak
+ * is in place: without it (power cut between pak0 and pak1, say) the
+ * launcher installs again at the next start.
  *
  * The music needs no unpacking: Quake plays the audio tracks straight
  * from the BIN (cd_rquake.c).
@@ -286,6 +290,17 @@ static int cmd_install(const char *cue, const char *gamedir)
     }
     if (paks <= 0) {
         fprintf(stderr, "rquake-cd: no Quake game data on this disc\n");
+        return 1;
+    }
+    /* the mark of a complete install (the launcher checks for it) */
+    char note[1024];
+    int n = snprintf(note, sizeof(note),
+                     "Unpacked by rquake-cd from %s: %d pak file%s.\n"
+                     "Delete this file to unpack the game again at the next start.\n",
+                     cue, paks, paks == 1 ? "" : "s");
+    if (n < 0 || n >= (int)sizeof(note) ||
+        write_file(id1, "rquake-cd.txt", (const uint8_t *)note, (size_t)n) < 0) {
+        fprintf(stderr, "rquake-cd: could not write rquake-cd.txt\n");
         return 1;
     }
     printf("rquake-cd: done, %d pak file%s in %s\n", paks, paks == 1 ? "" : "s", id1);

@@ -335,7 +335,7 @@ void CL_FinishTimeDemo (void)
 	if (!time)
 		time = 1;
 	Con_Printf ("%i frames %5.1f seconds %5.1f fps\n", frames, time, frames/time);
-	// RQUAKE: -timedemoquit: benchmark runs (scripts/bench.sh) end here
+	// RQUAKE: -timedemoquit: benchmark runs end here
 	if (COM_CheckParm ("-timedemoquit"))
 		Sys_Quit ();	// (the "quit" command would ask "are you sure?")
 }

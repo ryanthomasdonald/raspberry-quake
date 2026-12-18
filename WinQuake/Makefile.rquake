@@ -38,8 +38,8 @@ CFLAGS		?= -O2 -g
 # -fcommon: several globals are defined in more than one file.
 # -fwrapv: make signed overflow wrap, as the original compilers did.
 # -fsigned-char: written for x86, where char is signed (it isn't on ARM).
-# -std=gnu89 semantics for old-style code, but gnu11 for the platform
-#  layer (set per file below).
+# (-std: gnu99 for id's code, gnu11 for the platform layer and src/cd;
+#  set per file below.)
 # -fno-aggressive-loop-optimizations: Quake walks arrays past their
 #  declared bounds on purpose (dataofs[4] in a variable-length lump, 2-D
 #  arrays as flat ones); never let the optimiser cut those loops short.

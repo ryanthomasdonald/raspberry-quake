@@ -2,8 +2,9 @@
 # Build the Raspberry Quake SD card image.
 #
 #   scripts/build.sh                 configure (first run) and build
-#   RQUAKE_BOARD=pi5 scripts/build.sh build for the Raspberry Pi 5 instead
-#                                    (default board: pi4, the main target)
+#   RQUAKE_BOARD=<board> scripts/build.sh
+#                                    another board's defconfig (only pi4,
+#                                    the default, so far)
 #   RQUAKE_RELEASE=1 scripts/build.sh the release image: the board's
 #                                    defconfig plus configs/release.fragment
 #                                    (no login, SSH, network or debug

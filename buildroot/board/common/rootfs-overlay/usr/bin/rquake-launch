@@ -101,11 +101,12 @@ no_disc() {
 	sleep 60
 }
 
-# Unpack the game from the disc image, once. (Checked at every start: a
-# power cut mid-way leaves no half-written pak, so it just runs again.)
+# Unpack the game from the disc image, once. rquake-cd writes
+# id1/rquake-cd.txt only when every pak is in place, so a power cut
+# mid-way (even between pak0 and pak1) means it runs again next time.
 install_game() {
 	cue=$1
-	[ -r "$GAME_DIR/id1/pak0.pak" ] && return 0
+	[ -r "$GAME_DIR/id1/rquake-cd.txt" ] && [ -r "$GAME_DIR/id1/pak0.pak" ] && return 0
 	say "RASPBERRY QUAKE" "" "Unpacking Quake from your CD image:" "$cue" "" \
 	    "This happens once and takes a few seconds."
 	boot_rw rw
@@ -113,7 +114,7 @@ install_game() {
 	st=$?
 	sync
 	boot_rw ro
-	if [ $st -ne 0 ] || [ ! -r "$GAME_DIR/id1/pak0.pak" ]; then
+	if [ $st -ne 0 ] || [ ! -r "$GAME_DIR/id1/rquake-cd.txt" ]; then
 		say "RASPBERRY QUAKE: THE CD IMAGE COULD NOT BE UNPACKED" "" \
 		    "$cue" "" "$(tail -n 4 /tmp/rquake-cd.log)" "" \
 		    "Check that the .bin file next to it is complete (the same" \

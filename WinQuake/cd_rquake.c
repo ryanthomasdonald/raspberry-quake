@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // No CD drive: the music comes from the user's disc image, the BIN/CUE
 // the game itself was unpacked from (rquake-cd). Its audio tracks are
 // already 44.1 kHz 16-bit stereo, the output's own format, so they are
-// played straight from the BIN: a reader thread keeps a two-second buffer
+// played straight from the BIN: a reader thread keeps a three-second buffer
 // filled, and the audio thread mixes it in (CDAudio_Mix, called from
 // snd_rquake.c) at the "bgmvolume" level. Track numbers are the disc's,
 // as Quake asks for them (each map names its track; track 1 is data).
@@ -37,7 +37,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "disc.h"
 
-#define	CD_RING		(2 * 44100)		// frames buffered ahead (2 s)
+#define	CD_RING		131072			// frames buffered ahead (3 s; a power
+										// of two, so the counters wrap cleanly)
 #define	CD_CHUNK	4096			// frames per read
 
 static struct

@@ -48,6 +48,10 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 * **The CD image is the only input.** The user copies a BIN/CUE; the
   first start unpacks `id1/*.pak` from it (`rquake-cd`, run by
   `rquake-launch`), and the music is read from the BIN at every play.
+  Each pak is written to a temporary name and renamed into place, and
+  `id1/rquake-cd.txt` is written last: the launcher installs again until
+  it exists (a power cut between pak0 and pak1 would otherwise leave
+  episode 1 only, for good).
   Nothing copyrighted is in the repository or the image.
 * **LHA in C, no extra package.** `RESOURCE.1` is a self-extracting LHA
   2.13 archive (DOS stub first, level-0 headers, `-lh5-`). `src/cd/lha.c`
@@ -102,7 +106,11 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 
 ## Next
 
-* Performance in complex scenes at 800x600 (the user's play test).
+* Performance in complex scenes at 800x600. The one dip seen so far
+  (to about 56 FPS) is repeatable: demo1, the Ogre's grenade from behind
+  the columns. Likely the explosion's particles (every particle is a
+  z-tested square drawn by d_part.c); measure with `r_speeds 1` and the
+  stats panel's RENDER line before changing anything.
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
 * The Pi 5 image (Raspberry DOOM's pi5 defconfig and board files).

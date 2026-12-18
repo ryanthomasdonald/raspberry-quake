@@ -236,7 +236,7 @@ FILE *Sys_FOpenWrite (char *path, char *mode)
 		return NULL;
 	}
 	fwrites[i].f = f;
-	Q_strncpy (fwrites[i].path, path, sizeof(fwrites[i].path) - 1);
+	snprintf (fwrites[i].path, sizeof(fwrites[i].path), "%s", path);
 	return f;
 }
 

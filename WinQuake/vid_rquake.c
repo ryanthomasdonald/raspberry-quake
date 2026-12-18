@@ -23,7 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // come from evdev.
 //
 // Video modes: the 4:3 resolutions in vid_modes[] that fit on the screen,
-// chosen with vid_mode (saved in config.cfg) or Options > Video Modes.
+// chosen with vid_mode (saved in config.cfg) or Options > Video Options.
 // The display itself always stays at its own native mode; only the
 // game's frame changes size.
 
@@ -275,7 +275,6 @@ void VID_Shutdown (void)
 	if (!video_up)
 		return;
 	rst_stop ();
-	ri_shutdown ();
 	rv_set_overlay (NULL, 0, 0);
 	rv_shutdown ();
 	video_up = 0;
@@ -347,7 +346,7 @@ void VID_HandlePause (qboolean pause)
 /*
 ===============================================================================
 
-The Video Modes menu (Options > Video Modes)
+The Video Modes menu (Options > Video Options)
 
 ===============================================================================
 */

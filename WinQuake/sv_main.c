@@ -205,6 +205,7 @@ void SV_SendServerinfo (client_t *client)
 		MSG_WriteByte (&client->message, GAME_COOP);
 
 	Q_strncpy (message, PR_GetString(sv.edicts->v.message), sizeof(message) - 1);
+	message[sizeof(message) - 1] = 0;	// RQUAKE: (not a format string)
 
 	MSG_WriteString (&client->message,message);
 

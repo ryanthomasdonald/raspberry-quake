@@ -246,7 +246,8 @@ static int make_table(table *t, int n)
         next[l] = code;
         code = (code + (uint32_t)count[l]) << 1;
     }
-    if (code != (1u << 17) && code != 0)       /* incomplete code */
+    if (code != (1u << 17))     /* not a complete code (as ar002 rejects: the
+                                 * single-symbol case comes as n == 0) */
         return -1;
     for (int s = 0; s < n; s++) {
         int l = t->len[s];
