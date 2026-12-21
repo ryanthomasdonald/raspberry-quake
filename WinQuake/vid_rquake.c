@@ -111,7 +111,7 @@ static void VID_StatsLines (void)
 	LINE ("MODE", info->preferred ? white : yellow, "%dX%d %d.%02dHZ",
 		  info->phys_w, info->phys_h, info->refresh_mhz / 1000,
 		  info->refresh_mhz % 1000 / 10);
-	LINE ("GAME", white, "%dX%d", vid.width, vid.height);
+	LINE ("GAME", white, "%dX%d, 2D %dX", vid.width, vid.height, draw_scale);
 	if (info->img_w == (int)vid.width && info->img_h == (int)vid.height)
 		LINE ("FIT", white, "1:1 NATIVE");
 	else
@@ -206,6 +206,9 @@ int VID_SetMode (int modenum, unsigned char *palette)
 	vid.conbuffer = vid.buffer = (pixel_t *)(((byte *)d_pzbuffer) + zsize + tsize);
 	D_InitCaches (vid_surfcache, tsize);
 
+	// the 2D canvas (menus, HUD, console: scr_scale, draw.c) for this size
+	Draw_UpdateScale ();
+
 	VID_SetPalette (palette);
 	vid.recalc_refdef = 1;		// force a surface cache flush
 	VID_StatsLines ();
@@ -294,7 +297,7 @@ static void VID_DrawSimpleStats (void)
 	for (i = 0; i < n; i++)
 	{
 		len = strlen (lines[i]);
-		x = vid.width - 8 * len - 8;
+		x = vid.conwidth - 8 * len - 8;
 		if (x < 0)
 			x = 0;
 		Draw_String (x, 8 + i * 10, (char *)lines[i]);
@@ -386,7 +389,15 @@ static void VID_MenuDraw (void)
 			M_DrawCharacter (48, y + row * 8, 12 + ((int)(realtime * 4) & 1));
 		row++;
 	}
-	y += row * 8 + 12;
+	y += row * 8 + 8;
+	// the 2D scale (scr_scale): menus, status bar, console, messages
+	if (scr_scale.value <= 0)
+		sprintf (text, "Auto (%dx)", draw_scale);
+	else
+		sprintf (text, "%dx", draw_scale);
+	M_Print (16, y, "  Menus & HUD:");
+	M_PrintWhite (16 + 15 * 8, y, text);
+	y += 12;
 	M_Print (16, y, "Enter: switch to the mode");
 	// how the current mode is put on the screen
 	if (display.img_w == (int)vid.width && display.img_h == (int)vid.height)
@@ -395,6 +406,7 @@ static void VID_MenuDraw (void)
 		sprintf (text, "Shown at %dx%d, %s", display.img_w, display.img_h,
 				 display.filtered ? "smoothed" : "exact");
 	M_Print (16, y + 8, text);
+	M_Print (16, y + 16, "Left/Right: menus & HUD size");
 }
 
 static void VID_MenuKey (int key)
@@ -431,6 +443,26 @@ static void VID_MenuKey (int key)
 	case K_ENTER:
 		S_LocalSound ("misc/menu1.wav");
 		Cvar_SetValue ("vid_mode", (float)vid_menu_cursor);	// (VID_Update)
+		break;
+
+	case K_LEFTARROW:		// menus & HUD: Auto, 1x .. the largest
+	case K_RIGHTARROW:
+		{
+			int	max = vid.width / 320, s = (int)scr_scale.value;
+			if ((int)vid.height / 200 < max)
+				max = vid.height / 200;
+			if (max < 1)
+				max = 1;
+			if (s < 0 || s > max)
+				s = 0;
+			s += key == K_RIGHTARROW ? 1 : -1;	// (0 = Auto, after the largest)
+			if (s > max)
+				s = 0;
+			if (s < 0)
+				s = max;
+			S_LocalSound ("misc/menu3.wav");
+			Cvar_SetValue ("scr_scale", (float)s);	// (SCR_UpdateScreen)
+		}
 		break;
 	}
 }

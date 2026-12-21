@@ -95,6 +95,13 @@ the console:
 | 7 | 1024x768 | square |
 | 8 | 1280x960 | square (the renderer's limit is 1280x1024) |
 
+Menus, the status bar, the console, messages and the end-of-level screens
+are drawn at a whole-number scale on top, centred, so they look as they
+did at 320x200 in every mode: 2x at 640x480 and 800x600, 4x at 1280x960
+(automatic). Options > Video Options > **Menus & HUD** (Left/Right), or
+`scr_scale N` in the console, picks another size (1x is id's own: small
+at high resolutions).
+
 How the picture is put on the screen is `RQUAKE_FIT` in `rquake.env`:
 
 * `aspect` (the default): 4:3 at the screen's full height, as Raspberry

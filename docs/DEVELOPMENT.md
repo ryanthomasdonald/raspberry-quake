@@ -77,6 +77,16 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   scaling step reduces to a palette lookup and copy, so the stats measure
   the renderer.
 
+* **2D on a scaled canvas.** id's 2D code assumes a 320x200 screen:
+  menus pinned to the top, the intermission at fixed positions, every
+  graphic one pixel per pixel. It now lays out on `vid.conwidth` x
+  `vid.conheight` (the screen / `draw_scale`), and `draw.c`'s `Draw_Block`
+  draws each 2D pixel as a `draw_scale` square. `scr_scale` (saved): 0 =
+  auto, the largest factor keeping the canvas at least 320x200. Menus,
+  the intermission and the finale are centred on the canvas. `sb_lines`
+  stays in 2D rows: the renderer gets `sb_lines * draw_scale`. Costs
+  nothing measurable (demo1 at 800x600: 2x no slower than 1x).
+
 ## Traps already hit (don't repeat them)
 
 * **QuakeC strings are 32-bit offsets from `pr_strings`.** On 64-bit an
