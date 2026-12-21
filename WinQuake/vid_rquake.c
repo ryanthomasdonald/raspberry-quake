@@ -136,7 +136,11 @@ VID_ModeFits: the mode's image fits on the screen (1:1 in the native fit)
 */
 static int VID_ModeFits (int m)
 {
+#ifdef __EMSCRIPTEN__
+	return 1;	// (the browser: the page sizes the canvas, the shader scales)
+#else
 	return vid_modes[m].width <= display.log_w && vid_modes[m].height <= display.log_h;
+#endif
 }
 
 void VID_SetPalette (unsigned char *palette)

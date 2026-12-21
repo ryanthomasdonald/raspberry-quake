@@ -87,6 +87,20 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   stays in 2D rows: the renderer gets `sb_lines * draw_scale`. Costs
   nothing measurable (demo1 at 800x600: 2x no slower than 1x).
 
+* **The web build** (`make -f Makefile.rquake VIDEO=web`, `web/`): the
+  platform layer's web backends from Raspberry DOOM (`video_web.c` with
+  `rv_resize` and a 4:3 fit at whole multiples of the mode, `audio_web.c`,
+  `input_web.c`), `Sys_Frame` driven by `emscripten_set_main_loop`,
+  `net_none` (no network play), and `cd_web.c`: the CD audio streamed from
+  the disc image with Range requests (one second per request, four ahead)
+  into the same mixer at the same -6 dB. The page's controls are exported:
+  `_rquake_web_pause(0|1)`, `_rquake_web_stop()` (writes config.cfg),
+  `rquake_web_command` (ccall); the module calls `Module.rquakeQuit()` and
+  `Module.rquakeError(message)`. Files written are kept in IndexedDB
+  (`web/rquake-web.js`; `Module.rquakeRestore()` before `callMain`).
+  Checked in headless Chromium: demos, menus, CD streaming, video modes,
+  save/stop/reload/load, pause/stop of sound and GL.
+
 ## Traps already hit (don't repeat them)
 
 * **QuakeC strings are 32-bit offsets from `pr_strings`.** On 64-bit an

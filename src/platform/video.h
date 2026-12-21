@@ -63,6 +63,13 @@ int  rv_resize(int src_w, int src_h, int fit);
 /* Wait for vertical blank on present (1) or not (0), from now on. */
 void rv_set_vsync(int on);
 
+#ifdef __EMSCRIPTEN__
+/* The browser build (video_web.c): let the GL context go (the page closed
+ * the game); paused (the window minimized: the mouse is given back). */
+void rv_web_release(void);
+void rv_web_pause(int paused);
+#endif
+
 /* Draw `ov` (w x h screen pixels, premultiplied 0xAARRGGBB) over the top
  * right corner of the image on every following present, or nothing with
  * NULL (see rs_set_overlay). Used by the stats panel. */

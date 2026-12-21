@@ -29,7 +29,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <time.h>
 #include <unistd.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "quakedef.h"
+#include "audio.h"
 #include "bootrw.h"
 #include "stats.h"
 #include "video.h"
@@ -72,10 +77,65 @@ void Sys_Printf (char *fmt, ...)
 	fflush (stdout);
 }
 
+#ifdef __EMSCRIPTEN__
+/*
+================
+The browser build: the page's controls, and how it hears of the end.
+
+The page (web/index.html, the portfolio site) starts main once the game's
+files are in the file system; main sets the frame callback and returns.
+rquake_web_pause: the window minimized (1) or back (0). rquake_web_stop:
+the window closed: config.cfg is written, the frame callback, sound, music
+and GL context end (the module can then be dropped). Quitting from
+Quake's own menu calls Module.rquakeQuit() (the page closes the window);
+a fatal error, Module.rquakeError(message).
+================
+*/
+void CDAudio_Pause (void);
+void CDAudio_Resume (void);
+
+EMSCRIPTEN_KEEPALIVE
+void rquake_web_pause (int paused)
+{
+	if (paused)
+		emscripten_pause_main_loop ();
+	else
+		emscripten_resume_main_loop ();
+	rv_web_pause (paused);
+	ra_web_pause (paused);
+	if (paused)
+		CDAudio_Pause ();
+	else
+		CDAudio_Resume ();
+}
+
+// a console command, as typed (tests; a page's own buttons):
+// Module.ccall('rquake_web_command', null, ['string'], ['map e1m1'])
+EMSCRIPTEN_KEEPALIVE
+void rquake_web_command (const char *text)
+{
+	Cbuf_AddText ((char *)text);
+	Cbuf_AddText ("\n");
+}
+
+EMSCRIPTEN_KEEPALIVE
+void rquake_web_stop (void)
+{
+	emscripten_cancel_main_loop ();
+	Host_Shutdown ();		// (writes config.cfg; sound, music, video off)
+}
+#endif
+
 void Sys_Quit (void)
 {
 	Host_Shutdown ();
 	fflush (stdout);
+#ifdef __EMSCRIPTEN__
+	// no process to end: stop the frames, tell the page, and unwind
+	emscripten_cancel_main_loop ();
+	EM_ASM({ if (Module['rquakeQuit']) Module['rquakeQuit'](); });
+	emscripten_exit_with_live_runtime ();
+#endif
 	exit (0);
 }
 
@@ -100,6 +160,14 @@ void Sys_Error (char *error, ...)
 		inerror = 1;
 		Host_Shutdown ();
 	}
+#ifdef __EMSCRIPTEN__
+	emscripten_cancel_main_loop ();
+	EM_ASM({
+		var m = UTF8ToString($0);
+		if (Module['rquakeError']) Module['rquakeError'](m);
+	}, string);
+	emscripten_exit_with_live_runtime ();
+#endif
 	exit (1);
 }
 
@@ -263,6 +331,13 @@ void Sys_FCloseWrite (FILE *f)
 	}
 	fwrites[i].f = NULL;
 	rb_writable (0);
+#ifdef __EMSCRIPTEN__
+	// the browser keeps what Quake saves (config.cfg, savegames, demos)
+	// in IndexedDB: web/rquake-web.js
+	EM_ASM({
+		if (Module['rquakeStoreFile']) Module['rquakeStoreFile'](UTF8ToString($0));
+	}, fwrites[i].path);
+#endif
 }
 
 void Sys_DebugLog (char *file, char *fmt, ...)
@@ -332,12 +407,38 @@ static void on_signal (int sig)
 	quit_signal = 1;
 }
 
+/*
+================
+Sys_Frame: one frame (the Pi's loop runs it; the browser's frame
+callback, requestAnimationFrame, in the web build)
+================
+*/
+static double	oldtime;
+
+static void Sys_Frame (void)
+{
+	double		time, newtime, t0;
+
+	// RQUAKE: wait for the last frame to reach the screen first, so this
+	// one is drawn just after a vblank and shown at the next
+	rv_wait_ready ();
+
+	newtime = Sys_FloatTime ();
+	time = newtime - oldtime;
+	if (time > sys_ticrate.value*2)
+		oldtime = newtime;
+	else
+		oldtime += time;
+
+	t0 = rst_now ();
+	Host_Frame (time);
+	rst_add_display (rst_now () - t0);
+}
+
 int main (int c, char **v)
 {
-	double		time, oldtime, newtime;
 	quakeparms_t	parms;
 	int			j;
-	double		t0;
 
 	signal (SIGFPE, SIG_IGN);
 	signal (SIGPIPE, SIG_IGN);
@@ -366,23 +467,14 @@ int main (int c, char **v)
 	Sys_Init ();
 
 	oldtime = Sys_FloatTime () - 0.1;
+#ifdef __EMSCRIPTEN__
+	// the browser owns the loop: a frame per frame callback; this
+	// doesn't return (the stack unwinds, the page carries on)
+	emscripten_set_main_loop (Sys_Frame, 0, 1);
+#else
 	while (!quit_signal)
-	{
-		// RQUAKE: wait for the last frame to reach the screen first, so
-		// this one is drawn just after a vblank and shown at the next
-		rv_wait_ready ();
-
-		newtime = Sys_FloatTime ();
-		time = newtime - oldtime;
-		if (time > sys_ticrate.value*2)
-			oldtime = newtime;
-		else
-			oldtime += time;
-
-		t0 = rst_now ();
-		Host_Frame (time);
-		rst_add_display (rst_now () - t0);
-	}
+		Sys_Frame ();
 	Sys_Quit ();
+#endif
 	return 0;
 }

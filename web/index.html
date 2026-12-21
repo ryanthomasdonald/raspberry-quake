@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raspberry Quake (web test page)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #aaa;
+               font: 14px sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; }
+  #status { position: fixed; left: 8px; bottom: 6px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="status">Loading...</div>
+<script type="module">
+// A bare page for testing the web package, loading it as the portfolio
+// site does: web/package.sh OUTDIR [QUAKE.cue], serve a folder that holds
+// this page and the package (a server with HTTP Range requests: the CD
+// music is streamed from the disc image), and open this page with
+// ?pkg=<the package's URL> (default: ../package/).
+//   ?args=+map%20e1m1  more Quake arguments
+//   ?env=RQUAKE_STATS=simple  environment settings, as the Pi's rquake.env
+
+const status = document.getElementById('status');
+const canvas = document.getElementById('game');
+const params = new URLSearchParams(location.search);
+const pkg = new URL(params.get('pkg') || '../package/', location.href);
+
+async function get(path, onProgress) {
+  const response = await fetch(new URL(path, pkg));
+  if (!response.ok) {
+    status.textContent = `Couldn't fetch ${path} (${response.status})`;
+    throw new Error(status.textContent);
+  }
+  if (!onProgress || !response.body)
+    return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done)
+      break;
+    parts.push(value);
+    got += value.length;
+    onProgress(value.length);
+  }
+  const out = new Uint8Array(got);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+const manifest = JSON.parse(new TextDecoder().decode(await get('manifest.json')));
+const total = manifest.game.reduce((n, f) => n + manifest.files[f].size, 0);
+let loaded = 0;
+const progress = (n) => {
+  loaded += n;
+  status.textContent = `Loading Quake... ${Math.floor(100 * loaded / total)}%`;
+};
+const [{ default: createRquake }, ...game] = await Promise.all([
+  import(new URL(manifest.module, pkg).href),
+  ...manifest.game.map((f) => get(f, progress)),
+]);
+
+const env = {};
+for (const kv of (params.get('env') || '').split(',').filter(Boolean)) {
+  const i = kv.indexOf('=');
+  if (i > 0) env[kv.slice(0, i)] = kv.slice(i + 1);
+}
+const rquake = await createRquake({
+  canvas,
+  preRun: [(m) => Object.assign(m.ENV, env)],
+  print: (text) => console.log(text),
+  printErr: (text) => console.warn(text),
+  // the CD music, streamed from the disc image (manifest.disc)
+  rquakeDisc: manifest.disc && {
+    base: new URL(manifest.disc.base, pkg).href,
+    tracks: manifest.disc.tracks,
+  },
+  rquakeQuit: () => { status.textContent = 'Quake has quit.'; },
+  rquakeError: (m) => { status.textContent = 'Quake: ' + m; },
+});
+manifest.game.forEach((f, i) => {
+  const path = manifest.basedir + '/' + f;
+  rquake.FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+  rquake.FS.writeFile(path, game[i]);
+});
+const restored = await rquake.rquakeRestore();   // config.cfg and saves, from IndexedDB
+if (restored)
+  console.log(`rquake: ${restored} saved file(s) restored`);
+status.textContent = 'Click the game to play (the mouse is captured; Esc lets it go).';
+setTimeout(() => { status.textContent = ''; }, 6000);
+canvas.focus();
+const args = [...manifest.args];
+for (const a of (params.get('args') || '').split(' ').filter(Boolean))
+  args.push(a);
+window.rquake = rquake;
+rquake.callMain(args);
+</script>
+</body>
+</html>

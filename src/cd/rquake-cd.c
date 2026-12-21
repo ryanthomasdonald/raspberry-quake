@@ -6,6 +6,9 @@
  *                                write DIR/id1/rquake-cd.txt (the mark of
  *                                a complete install: see below)
  *   rquake-cd find DIR           print the first .cue in DIR (exit 1: none)
+ *   rquake-cd tracks CUE         the audio tracks as JSON (file, byte
+ *                                offset, frames, big endian): the web
+ *                                package's manifest (web/package.sh)
  *
  * The id Software CD keeps the game inside RESOURCE.1, a self-extracting
  * LHA archive its DOS installer unpacks; other discs (and rebuilt images)
@@ -307,6 +310,40 @@ static int cmd_install(const char *cue, const char *gamedir)
     return 0;
 }
 
+/* The audio tracks as JSON, for the browser build (cd_web.c streams them
+ * from the image with HTTP Range requests): each track's file (its name
+ * next to the CUE), byte offset in it, length in frames (4 bytes each). */
+static int cmd_tracks(const char *cue)
+{
+    dt_disc d;
+    char err[600];
+    if (dt_open(&d, cue, err, sizeof(err)) < 0) {
+        fprintf(stderr, "rquake-cd: %s\n", err);
+        return 1;
+    }
+    printf("{\n");
+    int first = 1;
+    for (int i = 0; i < d.ntracks; i++) {
+        const dt_track *t = &d.track[i];
+        if (t->mode != DT_AUDIO)
+            continue;
+        const char *name = strrchr(t->path, '/');
+        name = name ? name + 1 : t->path;
+        printf("%s  \"%d\": { \"file\": \"", first ? "" : ",\n", t->number);
+        for (const char *c = name; *c; c++)     /* (JSON string) */
+            if (*c == '"' || *c == '\\')
+                printf("\\%c", *c);
+            else
+                putchar(*c);
+        printf("\", \"offset\": %lld, \"frames\": %lld%s }",
+               t->offset, t->sectors * 588, t->swap ? ", \"bigEndian\": true" : "");
+        first = 0;
+    }
+    printf("\n}\n");
+    dt_close(&d);
+    return 0;
+}
+
 static int cmd_find(const char *dir)
 {
     DIR *dh = opendir(dir);
@@ -336,8 +373,11 @@ int main(int argc, char **argv)
         return cmd_install(argv[2], argv[3]);
     if (argc == 3 && strcmp(argv[1], "find") == 0)
         return cmd_find(argv[2]);
+    if (argc == 3 && strcmp(argv[1], "tracks") == 0)
+        return cmd_tracks(argv[2]);
     fprintf(stderr, "usage: rquake-cd info CUE\n"
                     "       rquake-cd install CUE GAMEDIR\n"
-                    "       rquake-cd find DIR\n");
+                    "       rquake-cd find DIR\n"
+                    "       rquake-cd tracks CUE\n");
     return 2;
 }

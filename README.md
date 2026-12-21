@@ -200,6 +200,29 @@ DHCP) and on the panel after Quake quits. Logs: `/tmp/rquake.log` and
 `/tmp/rquake-cd.log`. `RQUAKE_RELEASE=1 scripts/build.sh` builds a
 release image with none of that (`buildroot/configs/release.fragment`).
 
+### In a browser (the web build)
+
+The same engine also builds for the browser with Emscripten (no SDL, no
+emulator; one thread): WebGL2 draws the 8-bit frame through its palette
+(the picture 4:3, whole multiples of the mode when the window allows),
+the Pi's own mixer feeds an AudioWorklet, the keyboard and mouse (Pointer
+Lock) arrive as the Pi's key codes, and saves and `config.cfg` are kept in
+IndexedDB. The **CD music is the CD's own audio**, streamed from the disc
+image on the server a second at a time (HTTP Range requests), as the Pi
+plays it from the card. The browser starts in 640x480.
+
+```bash
+source ~/emsdk/emsdk_env.sh
+web/package.sh OUT/ QUAKE.cue          # the engine, the game, the disc
+```
+
+`OUT/` is then the package: `rquake.mjs` + `rquake.wasm`, `id1/*.pak`
+(unpacked from your CD by `rquake-cd`), `disc/` (your image) and
+`manifest.json` (every file's size and SHA-256, and the CD's track
+table). `web/index.html` is a bare page that plays it; the portfolio site
+loads it the same way. The game's files are copyrighted: never put them
+in a public repository.
+
 ### On a PC
 
 The engine also builds and runs on a Linux PC, drawing into PPM files and
