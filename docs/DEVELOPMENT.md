@@ -130,6 +130,15 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 
 ## Next
 
+* **Loop clicks in id's own sounds** (heard on the Pi and in the browser
+  alike; also in the 1996 game): E1M1's lift, `sound/plats/plat1.wav`,
+  loops from sample 10886 to the end its "mark" (LIST) gives, 20010, two
+  samples short of the data's own end: the waveform steps 15 -> -3 there
+  (a jump of 18 where it moves 2-3), a click every 0.83 s while a lift
+  moves. The data's real last samples (0, -3) would loop smoothly.
+  medplat1 and train1 jump 12 and 2. Fix in `snd_mem.c` at load time: a
+  2-3 ms crossfade of each loop's end into its start (any data; a cvar
+  to turn it off).
 * Performance in complex scenes at 800x600. The one dip seen so far
   (to about 56 FPS) is repeatable: demo1, the Ogre's grenade from behind
   the columns. Likely the explosion's particles (every particle is a
