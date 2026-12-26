@@ -72,9 +72,9 @@ paks come out byte for byte identical to the reference copies.
 
 | Part    | |
 |---------|-|
-| Board   | **Raspberry Pi 4 Model B** (any RAM size) |
+| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image; not yet tested on one) |
 | Display | **Any HDMI monitor** (the main target: 1920x1200) |
-| Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card |
+| Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card (the Pi 5 has no jack: USB if there is one, else HDMI) |
 | Input   | USB keyboard + USB mouse |
 
 ## Video modes
@@ -219,6 +219,14 @@ builds are incremental (`scripts/build.sh rquake-quake-rebuild all` after
 changing the engine). The result is `output-pi4/images/sdcard.img`.
 Anything in the repository's `CD/` folder (never committed) is copied
 onto the card, so a development card can start with the game.
+
+For the Raspberry Pi 5 (the images aren't interchangeable):
+
+```bash
+RQUAKE_BOARD=pi5 scripts/build.sh
+```
+
+That one lands in `output-pi5/images/sdcard.img`.
 
 This is a **development image**: it has a root login (password `quake`)
 on the serial console (GPIO 14/15, 115200 baud), over SSH (Ethernet,

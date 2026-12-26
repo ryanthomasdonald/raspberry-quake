@@ -174,6 +174,7 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   stats panel's RENDER line before changing anything.
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
-* The Pi 5 image (Raspberry DOOM's pi5 defconfig and board files).
+* The Pi 5 image on a Pi 5 (`RQUAKE_BOARD=pi5`; from Raspberry DOOM's,
+  where it's verified; here it has only been built).
 * LAN play on two Pis (only tested on virtual networks so far).
 * A boot menu, as Raspberry DOOM's loader (games, mods, settings).
