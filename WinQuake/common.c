@@ -192,7 +192,7 @@ void Q_strncpy (char *dest, char *src, int count)
 	{
 		*dest++ = *src++;
 	}
-	if (count)
+	if (count > 0)	// RQUAKE: (it is -1 when full: id wrote past the end)
 		*dest++ = 0;
 }
 
@@ -862,7 +862,8 @@ void COM_FileBase (char *in, char *out)
 	while (s != in && *s != '.')
 		s--;
 	
-	for (s2 = s ; *s2 && *s2 != '/' ; s2--)
+	// RQUAKE: (id's ran on in front of a name without a folder)
+	for (s2 = s ; s2 != in - 1 && *s2 != '/' ; s2--)
 	;
 	
 	if (s-s2 < 2)

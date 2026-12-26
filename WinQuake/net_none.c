@@ -44,3 +44,13 @@ int net_numdrivers = 1;
 
 net_landriver_t	net_landrivers[MAX_NET_DRIVERS];
 int net_numlandrivers = 0;
+
+// RQUAKE: no network in this build (the browser's)
+void NET_BringUp (void)
+{
+}
+
+int NET_State (void)
+{
+	return NETSTATE_NONE;
+}

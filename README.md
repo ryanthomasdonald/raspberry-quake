@@ -158,6 +158,32 @@ Mouse speed starts at 4 (id's default was 3). `freelook 0` in the
 console gives back id's original mouse, which walks forward and back
 unless the mouse-look key is held.
 
+## Multiplayer
+
+Two or more Raspberry Pis (up to 16 players), each with its own screen,
+keyboard, mouse and Quake CD image.
+
+**Connect them** with network cables: two Pis with one ordinary cable from
+one to the other, or more through a router or switch. There's nothing to
+configure. (Ethernet only, no Wi-Fi. A release image's network is off
+until you use Multiplayer, and off again once Quake quits.)
+
+* **On one Pi:** Multiplayer > **New Game**, choose the settings
+  (deathmatch or co-op, players, frag and time limits, level), then
+  **begin game**. The host plays too.
+* **On the others:** Multiplayer > **Join a Game** > **Search for local
+  games**, then pick the game from the list. The first time, the network
+  needs up to about 15 seconds to get an address; the search waits for it.
+* **Setup** has your name and colours, and the name your games are listed
+  under (`pi-` and four letters of the Pi's Ethernet address, unless you
+  change it). All are remembered.
+* Players come and go as they like, in the middle of a game too. A player
+  whose cable is pulled is dropped after 20 seconds
+  (`net_messagetimeout`). If the host quits, the game ends for everyone.
+* `T` talks to everyone; `Tab` shows the scores.
+* Everyone needs the level that's being played: with the shareware data,
+  that's episode 1.
+
 ## Settings: `rquake.env`
 
 `rquake.env` on the boot partition is read at every start. The main

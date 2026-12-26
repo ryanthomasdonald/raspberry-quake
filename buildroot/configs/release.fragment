@@ -10,7 +10,8 @@
 BR2_TARGET_GENERIC_ROOT_PASSWD=""
 # BR2_TARGET_GENERIC_GETTY is not set
 
-# No network (no DHCP wait at boot), no SSH server
+# No network at boot (nor a DHCP wait), no SSH server; Quake turns the
+# Ethernet on itself when multiplayer is first used (rquake-net)
 BR2_SYSTEM_DHCP=""
 # BR2_PACKAGE_DROPBEAR is not set
 

@@ -474,6 +474,9 @@ int main (int c, char **v)
 #else
 	while (!quit_signal)
 		Sys_Frame ();
+	// (tell the other players, as the menu's Quit does)
+	CL_Disconnect ();
+	Host_ShutdownServer (false);
 	Sys_Quit ();
 #endif
 	return 0;

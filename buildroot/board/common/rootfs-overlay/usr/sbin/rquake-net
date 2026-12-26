@@ -1,0 +1,85 @@
+#!/bin/sh
+# rquake-net up|down - the network, for multiplayer only (from Raspberry
+# DOOM's rdoom-net, proven there on two Pis and a cable). Quake runs "up"
+# when multiplayer is first used (NET_BringUp, net_udp.c), rquake-launch
+# "down" once Quake has quit; before that a release image has no network
+# at all.
+#
+# Every Pi gives itself a link-local address (169.254.x.y, checked to be
+# free: zcip), so two Pis with one cable between them, or a few on a switch
+# with no router, find each other with nothing to set up. A router's
+# address (DHCP) is taken too when one is offered. No default route and no
+# name server: Quake talks to the local network only.
+#
+# zcip and udhcpc call this script back with what they found.
+#
+# A development image has its network from the start (SSH): only the
+# link-local address is added there.
+
+IF=${interface:-${RQUAKE_NET_IF:-eth0}}
+RUN=${RQUAKE_NET_RUN:-/run/rquake-net}
+
+# (one at a time: leaving Multiplayer and coming straight back)
+case "${1:-}" in
+up|down)
+	exec 9>"$RUN.lock"
+	flock 9
+	;;
+esac
+
+case "${1:-}" in
+up)
+	[ -d "/sys/class/net/$IF" ] || exit 1
+	mkdir -p "$RUN"
+	ip link set "$IF" up
+	alive() { [ -r "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+	if ! alive "$RUN/zcip.pid"; then
+		zcip -f "$IF" "$0" >/dev/null 2>&1 9>&- &
+		echo $! > "$RUN/zcip.pid"
+	fi
+	if [ -e /etc/rquake-release ] && ! alive "$RUN/udhcpc.pid"; then
+		udhcpc -f -t 5 -T 2 -A 10 -S -i "$IF" -s "$0" >/dev/null 2>&1 9>&- &
+		echo $! > "$RUN/udhcpc.pid"
+	fi
+	;;
+down)
+	for p in zcip udhcpc; do
+		[ -r "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
+		rm -f "$RUN/$p.pid"
+	done
+	if [ -e /etc/rquake-release ]; then
+		ip addr flush dev "$IF"
+		ip link set "$IF" down
+	else
+		ip addr del "$(cat "$RUN/zcip.ip" 2>/dev/null)/16" dev "$IF" 2>/dev/null
+	fi
+	rm -f "$RUN"/*.ip
+	;;
+
+# from zcip
+config)
+	ip addr add "$ip/16" brd + dev "$IF"
+	echo "$ip" > "$RUN/zcip.ip"
+	;;
+# from udhcpc
+bound|renew)
+	old=$(cat "$RUN/udhcpc.ip" 2>/dev/null)
+	new=$ip/${mask:-24}
+	if [ "$old" != "$new" ]; then
+		[ -n "$old" ] && ip addr del "$old" dev "$IF"
+		ip addr add "$new" brd + dev "$IF"
+		echo "$new" > "$RUN/udhcpc.ip"
+	fi
+	;;
+# from either: that address is gone
+deconfig)
+	if [ -n "${ip:-}" ] && [ "$ip" = "$(cat "$RUN/zcip.ip" 2>/dev/null)" ]; then
+		ip addr del "$ip/16" dev "$IF" 2>/dev/null
+		rm -f "$RUN/zcip.ip"
+	elif [ -r "$RUN/udhcpc.ip" ]; then
+		ip addr del "$(cat "$RUN/udhcpc.ip")" dev "$IF" 2>/dev/null
+		rm -f "$RUN/udhcpc.ip"
+	fi
+	;;
+esac
+exit 0

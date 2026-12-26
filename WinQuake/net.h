@@ -232,6 +232,7 @@ typedef struct
 	int		maxusers;
 	int		driver;
 	int		ldriver;
+	int		id;			// RQUAKE: the server's own number (0: none given)
 	struct qsockaddr addr;
 } hostcache_t;
 
@@ -325,6 +326,18 @@ extern	qboolean	ipxAvailable;
 extern	qboolean	tcpipAvailable;
 extern	char		my_ipx_address[NET_NAMELEN];
 extern	char		my_tcpip_address[NET_NAMELEN];
+
+// RQUAKE: the network is off until multiplayer needs it (net_udp.c)
+enum
+{
+	NETSTATE_NONE,			// no network play in this build, or -noudp
+	NETSTATE_NOCABLE,		// nothing plugged in
+	NETSTATE_WAITING,		// a cable, but no address yet
+	NETSTATE_READY			// (my_tcpip_address)
+};
+void NET_BringUp (void);
+int  NET_State (void);
+int  NET_SearchState (void);	// NET_State when the last search ended
 extern void (*GetComPortConfig) (int portNumber, int *port, int *irq, int *baud, qboolean *useModem);
 extern void (*SetComPortConfig) (int portNumber, int port, int irq, int baud, qboolean useModem);
 extern void (*GetModemConfig) (int portNumber, char *dialType, char *clear, char *init, char *hangup);

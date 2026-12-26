@@ -92,7 +92,9 @@ PLATFORM = video_web input_web mixer audio_web stats
 CD =
 else
 QUAKE += net_dgrm net_udp net_bsd cd_rquake
-PLATFORM = scale video_$(VIDEO) present_queue input_evdev mixer \
+# (INPUT=script: keys from RQUAKE_FAKE_KEYS, for tests: input_script.c)
+INPUT ?= evdev
+PLATFORM = scale video_$(VIDEO) present_queue input_$(INPUT) mixer \
 	audio_$(AUDIO) stats
 CD = disc lha
 endif

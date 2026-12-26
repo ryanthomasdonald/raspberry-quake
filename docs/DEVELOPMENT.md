@@ -101,6 +101,34 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   Checked in headless Chromium: demos, menus, CD streaming, video modes,
   save/stop/reload/load, pause/stop of sound and GL.
 
+* **LAN play is id's own** (`net_dgrm.c` over `net_udp.c`, protocol 15,
+  UDP 26000; not DOOM's lockstep and lobby: Quake has a server, a browser
+  and joining in mid-game). What it needed:
+  - The network, from Raspberry DOOM: `/usr/sbin/rquake-net up|down`
+    (a link-local address from BusyBox `zcip`, a router's too, no route
+    out, no DNS). Quake runs `up` when multiplayer is first used
+    (`NET_BringUp`: the Join screen, a search, `connect`, hosting), with
+    none of its open files; `rquake-launch` runs `down` after it.
+  - Addresses are looked up when needed (`getifaddrs`), not once from the
+    host name (127.0.1.1 on our image: servers gave that out and clients
+    connected to themselves). Clients use the address an answer came
+    from. Searches go to each network's own broadcast address
+    (255.255.255.255 needs a default route). A server heard on two
+    networks is listed once (its number, after what id's clients read).
+  - 64-bit: `net_dgrm.c` declared its own `sockaddr_in` with a `long`
+    address, so the ban list saw 0 for everyone: "You have been banned."
+    `FIONREAD` into a `long`: now `poll`.
+  - Searches wait for a cable (8 s) and an address (20 s). A pulled cable
+    is lost packets, not a dead socket; time-out 20 s (id: 300).
+  - Packets' lengths are checked. `Q_strncpy` wrote one past the end.
+  - Up to 16 players without `-listen`; `maxplayers 1` ends co-op rules.
+  - Tests: `sudo scripts/lan-test.py GAMEDIR` (needs a BusyBox with zcip):
+    each Quake in a network namespace, on a virtual cable or switch, with
+    the image's own rquake-net: by menus only over one cable; four on a
+    switch with DHCP; a pulled cable; 10% loss; no game yet. Junk packets
+    and fake players at a host under ASan: 73,000 packets, clean. **Not
+    fuzzed: a client against a hostile server.**
+
 ## Traps already hit (don't repeat them)
 
 * **QuakeC strings are 32-bit offsets from `pr_strings`.** On 64-bit an
@@ -147,5 +175,5 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
 * The Pi 5 image (Raspberry DOOM's pi5 defconfig and board files).
-* LAN play: `net_udp.c` is built in; the release image needs networking.
+* LAN play on two Pis (only tested on virtual networks so far).
 * A boot menu, as Raspberry DOOM's loader (games, mods, settings).

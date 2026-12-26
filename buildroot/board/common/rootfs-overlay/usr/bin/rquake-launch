@@ -69,6 +69,10 @@ while ! ls /dev/dri/card* >/dev/null 2>&1 && [ $i -lt 100 ]; do
 	i=$((i + 1))
 done
 
+# Multiplayer: how Quake turns the network on (rquake-net; off again when
+# it has quit: see run_quake)
+[ -x /usr/sbin/rquake-net ] && export RQUAKE_NET_CMD=/usr/sbin/rquake-net
+
 echo "rquake-launch: started at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/rquake-boot.log
 
 # A black, cursor-less console between programs.
@@ -134,6 +138,7 @@ run_quake() {
 		> /tmp/rquake.log 2>&1
 	st=$?
 	boot_rw ro	# (in case Quake died mid-write)
+	[ -n "${RQUAKE_NET_CMD:-}" ] && "$RQUAKE_NET_CMD" down 2>/dev/null
 	cpu_governor ondemand
 	if [ $st -ne 0 ]; then
 		printf '\033[?25h' > /dev/tty1 2>/dev/null
