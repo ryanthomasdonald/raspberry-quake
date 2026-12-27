@@ -75,7 +75,7 @@ QUAKE = cl_demo cl_input cl_main cl_parse cl_tent chase cmd common console \
 	r_vars screen sbar sv_main sv_phys sv_move sv_user zone view wad \
 	world snd_dma snd_mem snd_mix \
 	sys_rquake vid_rquake snd_rquake cd_rquake
-PLATFORM = scale video_$(VIDEO) present_queue input_evdev mixer \
+PLATFORM = scale video_$(VIDEO) present_queue input_evdev motion mixer \
 	audio_$(AUDIO) stats
 CD = disc lha
 

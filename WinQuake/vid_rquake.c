@@ -107,6 +107,8 @@ static void VID_StatsLines (void)
 	rv_get_info (info);
 	LINE ("MONITOR", info->monitor[0] ? white : grey, "%s",
 		  info->monitor[0] ? info->monitor : "UNKNOWN");
+	if (ri_mouse_hz ())
+		LINE ("MOUSE", white, "%d HZ", ri_mouse_hz ());
 	LINE ("OUTPUT", white, "%s", info->connector);
 	LINE ("MODE", info->preferred ? white : yellow, "%dX%d %d.%02dHZ",
 		  info->phys_w, info->phys_h, info->refresh_mhz / 1000,
@@ -303,6 +305,7 @@ static void VID_DrawSimpleStats (void)
 
 void VID_Update (vrect_t *rects)
 {
+	static int	frames, mouse_hz;	// as the stats panel says
 	int		w, h;
 
 	if (!video_up)
@@ -316,6 +319,13 @@ void VID_Update (vrect_t *rects)
 	}
 	rv_present (vid.buffer);
 	rst_frame ();
+
+	// (the mouse's rate is measured, and never quite the same)
+	if (++frames % 32 == 0 && abs (ri_mouse_hz () - mouse_hz) * 5 > mouse_hz)
+	{
+		mouse_hz = ri_mouse_hz ();
+		VID_StatsLines ();
+	}
 
 	if (vid_vsync.value != vsync_set)
 	{
@@ -450,7 +460,7 @@ cvar_t	freelook = {"freelook", "1", true};
 
 static int		input_up;
 static float	mouse_x, mouse_y, old_mouse_x, old_mouse_y;
-static int		mx, my;
+static float	mx, my;		// since the last frame, in even shares (motion.h)
 
 // Linux KEY_* code -> Quake key (0: none)
 static int MapKey (int code)
@@ -553,9 +563,7 @@ void Sys_SendKeyEvents (void)
 			if (k)
 				Key_Event (k, ev.value != 0);
 			break;
-		case RI_MOUSE_MOTION:
-			mx += ev.dx;
-			my += ev.dy;
+		case RI_MOUSE_MOTION:	// (ri_motion, in IN_MouseMove)
 			break;
 		case RI_MOUSE_WHEEL:
 			k = ev.value > 0 ? K_MWHEELUP : K_MWHEELDOWN;
@@ -595,6 +603,7 @@ void IN_MouseMove (usercmd_t *cmd)
 {
 	int		mlook = (in_mlook.state & 1) || freelook.value;
 
+	ri_motion (&mx, &my);
 	if (m_filter.value)
 	{
 		mouse_x = (mx + old_mouse_x) * 0.5;
@@ -607,7 +616,6 @@ void IN_MouseMove (usercmd_t *cmd)
 	}
 	old_mouse_x = mx;
 	old_mouse_y = my;
-	mx = my = 0;
 
 	mouse_x *= sensitivity.value;
 	mouse_y *= sensitivity.value;
@@ -645,6 +653,6 @@ void IN_Move (usercmd_t *cmd)
 
 void IN_ClearStates (void)
 {
-	mx = my = 0;
+	ri_motion (&mx, &my);	// (forgotten)
 	old_mouse_x = old_mouse_y = 0;
 }
