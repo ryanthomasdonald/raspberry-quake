@@ -191,7 +191,8 @@ settings: `RQUAKE_ARGS` (extra Quake arguments), `RQUAKE_FIT`,
 `RQUAKE_VIDMODE` (the mode before `config.cfg` is read), `RQUAKE_STATS`
 (`off`, `simple`, `verbose`), `RQUAKE_ROTATE`, `RQUAKE_AUDIO_CARD`
 (`Headphones`, `hdmi`, `usb`, `auto`), `RQUAKE_AUDIO_HW_DB`,
-`RQUAKE_MODE` (the display's own mode) and `RQUAKE_VSYNC`. Each is
+`RQUAKE_MODE` (the display's own mode), `RQUAKE_VSYNC`, and
+`RQUAKE_MOUSE_POLL_MS` and `RQUAKE_MOUSE_SMOOTH` (the mouse). Each is
 explained in the file.
 
 ## SD card layout

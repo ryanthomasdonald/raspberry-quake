@@ -131,6 +131,15 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 
 ## Traps already hit (don't repeat them)
 
+* **The view jumped when turning steadily: the kernel, not the engine.**
+  The Raspberry Pi's kernel polls a mouse every 16 ms at best
+  (`usbhid.mousepoll`, hid-core.c); the screen has a frame every 16.7, so
+  now and then one got two reports. Both boards' `cmdline.txt` ask for
+  1 ms, and `motion.c` gives each frame an even share. e1m1 on that
+  kernel under QEMU, a USB mouse at a steady speed: 1.7 jumps a second
+  before, none after. `RQUAKE_MOUSE_POLL_MS=16` with
+  `RQUAKE_MOUSE_SMOOTH=0` brings them back, to compare. Not tried: mice
+  that report 8000 times a second (evdev's buffer may overflow).
 * **QuakeC strings are 32-bit offsets from `pr_strings`.** On 64-bit an
   engine string (`sv.name`, a model's name, `pr_string_temp`) can be out
   of reach. Every read goes through `PR_GetString`, every engine string
