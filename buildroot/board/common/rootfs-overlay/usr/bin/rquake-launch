@@ -27,7 +27,7 @@ source_checked /boot/rquake.env
 
 # Exported so Quake (src/platform) sees them.
 export RQUAKE_ROTATE RQUAKE_FIT RQUAKE_MODE RQUAKE_VSYNC RQUAKE_DRM_DEVICE \
-	RQUAKE_DISPLAY_WAIT RQUAKE_STATS RQUAKE_VIDMODE RQUAKE_SCALE_BANDS \
+	RQUAKE_MOUSE_SMOOTH RQUAKE_DISPLAY_WAIT RQUAKE_STATS RQUAKE_VIDMODE RQUAKE_SCALE_BANDS \
 	RQUAKE_AUDIO RQUAKE_AUDIO_CARD RQUAKE_AUDIO_HW_DB RQUAKE_AUDIO_LATENCY_MS \
 	RQUAKE_AUDIO_DEVICE
 
@@ -60,6 +60,26 @@ if [ "${RQUAKE_AUDIO:-1}" != 0 ] && [ -d /sys/bus/vchiq-bus ] \
 	modprobe snd-bcm2835 enable_headphones=1 \
 		|| echo "rquake-launch: modprobe snd-bcm2835 failed" >&2
 fi
+
+# The Raspberry Pi's kernel asks a mouse for news every 16 ms only (others: as often as
+# the mouse says, 8 ms or less). The screen has a new frame every 16.7: now and then one
+# got two of the mouse's steps, and the view jumped, every 0.4 s. The kernel command line
+# asks for 1 ms (usbhid.mousepoll, and kbpoll: a key gets here sooner); this is for other
+# rates. What is plugged in already has to be let go and taken again for it.
+usb_rate() {	# usb_rate PARAMETER MS CAPABILITY VALUE: "rel" or "key", what it must match
+	set_to=/sys/module/usbhid/parameters/$1
+	[ -w $set_to ] && [ "$(cat $set_to)" != "$2" ] || return 0
+	echo "$2" > $set_to || return 0
+	for i in /sys/bus/usb/drivers/usbhid/*:*; do
+		cat "$i"/*/input/input*/capabilities/$3 2>/dev/null | grep -q "$4" || continue
+		echo "${i##*/}" > /sys/bus/usb/drivers/usbhid/unbind
+		echo "${i##*/}" > /sys/bus/usb/drivers/usbhid/bind
+		echo "rquake-launch: $1 ${i##*/}: every $2 ms" >> /tmp/rquake-boot.log
+	done
+}
+usb_rate mousepoll "${RQUAKE_MOUSE_POLL_MS:-1}" rel '[^0]'
+# (a keyboard has the keys Q to P: the last word ends in ffff...)
+usb_rate kbpoll "${RQUAKE_KEYBOARD_POLL_MS:-1}" key 'fffffffffffffffe$'
 
 # Give the display driver a moment if it is still probing (modules are
 # loaded asynchronously by mdev at boot).

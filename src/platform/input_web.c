@@ -17,6 +17,7 @@
 static ri_event Q[QSIZE];
 static int qhead, qtail;
 static int mdx, mdy;            /* motion since the last poll, coalesced */
+static int look_dx, look_dy;    /* and since the last ri_motion */
 
 EMSCRIPTEN_KEEPALIVE
 void rquake_web_event(int type, int code, int value, int dx, int dy)
@@ -24,6 +25,8 @@ void rquake_web_event(int type, int code, int value, int dx, int dy)
     if (type == RI_MOUSE_MOTION) {
         mdx += dx;
         mdy += dy;
+        look_dx += dx;
+        look_dy += dy;
         return;
     }
     int next = (qtail + 1) % QSIZE;
@@ -121,5 +124,14 @@ int ri_poll(ri_event *ev)
     return 1;
 }
 
+/* (as it came: the browser joins the mouse's reports once a frame itself) */
+void ri_motion(float *dx, float *dy)
+{
+    *dx = look_dx;
+    *dy = look_dy;
+    look_dx = look_dy = 0;
+}
+
+int ri_mouse_hz(void) { return 0; }
 int ri_device_count(void) { return 1; }
 void ri_shutdown(void) {}

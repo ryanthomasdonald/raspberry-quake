@@ -94,7 +94,7 @@ else
 QUAKE += net_dgrm net_udp net_bsd cd_rquake
 # (INPUT=script: keys from RQUAKE_FAKE_KEYS, for tests: input_script.c)
 INPUT ?= evdev
-PLATFORM = scale video_$(VIDEO) present_queue input_$(INPUT) mixer \
+PLATFORM = scale video_$(VIDEO) present_queue input_$(INPUT) motion mixer \
 	audio_$(AUDIO) stats
 CD = disc lha
 endif

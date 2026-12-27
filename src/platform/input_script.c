@@ -49,5 +49,7 @@ int ri_poll(ri_event *ev)
     return 1;
 }
 
+void ri_motion(float *dx, float *dy) { *dx = *dy = 0; }
+int ri_mouse_hz(void) { return 0; }
 int ri_device_count(void) { return 1; }
 void ri_shutdown(void) {}
