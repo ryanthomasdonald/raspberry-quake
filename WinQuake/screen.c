@@ -114,12 +114,12 @@ void SCR_EraseCenterString (void)
 	}
 
 	if (scr_center_lines <= 4)
-		y = vid.height*0.35;
+		y = vid.conheight*0.35;
 	else
 		y = 48;
 
 	scr_copytop = 1;
-	Draw_TileClear (0, y,vid.width, 8*scr_erase_lines);
+	Draw_TileClear (0, y,vid.conwidth, 8*scr_erase_lines);
 }
 
 void SCR_DrawCenterString (void)
@@ -140,7 +140,7 @@ void SCR_DrawCenterString (void)
 	start = scr_centerstring;
 
 	if (scr_center_lines <= 4)
-		y = vid.height*0.35;
+		y = vid.conheight*0.35;
 	else
 		y = 48;
 
@@ -150,7 +150,7 @@ void SCR_DrawCenterString (void)
 		for (l=0 ; l<40 ; l++)
 			if (start[l] == '\n' || !start[l])
 				break;
-		x = (vid.width - l*8)/2;
+		x = (vid.conwidth - l*8)/2;
 		for (j=0 ; j<l ; j++, x+=8)
 		{
 			Draw_Character (x, y, start[j]);	
@@ -265,15 +265,16 @@ static void SCR_CalcRefdef (void)
 	vrect.width = vid.width;
 	vrect.height = vid.height;
 
-	R_SetVrect (&vrect, &scr_vrect, sb_lines);
+	// RQUAKE: sb_lines is in 2D rows; the renderer works in screen pixels
+	R_SetVrect (&vrect, &scr_vrect, sb_lines * draw_scale);
 
 // guard against going from one mode to another that's less than half the
 // vertical resolution
-	if (scr_con_current > vid.height)
-		scr_con_current = vid.height;
+	if (scr_con_current > vid.conheight)
+		scr_con_current = vid.conheight;
 
 // notify the refresh of the change
-	R_ViewChanged (&vrect, sb_lines, vid.aspect);
+	R_ViewChanged (&vrect, sb_lines * draw_scale, vid.aspect);
 }
 
 
@@ -351,7 +352,7 @@ void SCR_DrawRam (void)
 	if (!r_cache_thrash)
 		return;
 
-	Draw_Pic (scr_vrect.x+32, scr_vrect.y, scr_ram);
+	Draw_Pic (scr_vrect.x/draw_scale+32, scr_vrect.y/draw_scale, scr_ram);
 }
 
 /*
@@ -376,7 +377,7 @@ void SCR_DrawTurtle (void)
 	if (count < 3)
 		return;
 
-	Draw_Pic (scr_vrect.x, scr_vrect.y, scr_turtle);
+	Draw_Pic (scr_vrect.x/draw_scale, scr_vrect.y/draw_scale, scr_turtle);
 }
 
 /*
@@ -391,7 +392,7 @@ void SCR_DrawNet (void)
 	if (cls.demoplayback)
 		return;
 
-	Draw_Pic (scr_vrect.x+64, scr_vrect.y, scr_net);
+	Draw_Pic (scr_vrect.x/draw_scale+64, scr_vrect.y/draw_scale, scr_net);
 }
 
 /*
@@ -410,8 +411,8 @@ void SCR_DrawPause (void)
 		return;
 
 	pic = Draw_CachePic ("gfx/pause.lmp");
-	Draw_Pic ( (vid.width - pic->width)/2, 
-		(vid.height - 48 - pic->height)/2, pic);
+	Draw_Pic ( (vid.conwidth - pic->width)/2, 
+		(vid.conheight - 48 - pic->height)/2, pic);
 }
 
 
@@ -429,8 +430,8 @@ void SCR_DrawLoading (void)
 		return;
 		
 	pic = Draw_CachePic ("gfx/loading.lmp");
-	Draw_Pic ( (vid.width - pic->width)/2, 
-		(vid.height - 48 - pic->height)/2, pic);
+	Draw_Pic ( (vid.conwidth - pic->width)/2, 
+		(vid.conheight - 48 - pic->height)/2, pic);
 }
 
 
@@ -455,11 +456,11 @@ void SCR_SetUpToDrawConsole (void)
 
 	if (con_forcedup)
 	{
-		scr_conlines = vid.height;		// full screen
+		scr_conlines = vid.conheight;		// full screen
 		scr_con_current = scr_conlines;
 	}
 	else if (key_dest == key_console)
-		scr_conlines = vid.height/2;	// half screen
+		scr_conlines = vid.conheight/2;	// half screen
 	else
 		scr_conlines = 0;				// none visible
 	
@@ -480,13 +481,13 @@ void SCR_SetUpToDrawConsole (void)
 	if (clearconsole++ < vid.numpages)
 	{
 		scr_copytop = 1;
-		Draw_TileClear (0,(int)scr_con_current,vid.width, vid.height - (int)scr_con_current);
+		Draw_TileClear (0,(int)scr_con_current,vid.conwidth, vid.conheight - (int)scr_con_current);
 		Sbar_Changed ();
 	}
 	else if (clearnotify++ < vid.numpages)
 	{
 		scr_copytop = 1;
-		Draw_TileClear (0,0,vid.width, con_notifylines);
+		Draw_TileClear (0,0,vid.conwidth, con_notifylines);
 	}
 	else
 		con_notifylines = 0;
@@ -712,7 +713,7 @@ void SCR_DrawNotifyString (void)
 
 	start = scr_notifystring;
 
-	y = vid.height*0.35;
+	y = vid.conheight*0.35;
 
 	do	
 	{
@@ -720,7 +721,7 @@ void SCR_DrawNotifyString (void)
 		for (l=0 ; l<40 ; l++)
 			if (start[l] == '\n' || !start[l])
 				break;
-		x = (vid.width - l*8)/2;
+		x = (vid.conwidth - l*8)/2;
 		for (j=0 ; j<l ; j++, x+=8)
 			Draw_Character (x, y, start[j]);	
 			
@@ -861,6 +862,13 @@ void SCR_UpdateScreen (void)
 		vid.recalc_refdef = true;
 	}
 	
+	// RQUAKE: scr_scale changed: a new 2D canvas, and a full redraw
+	if (Draw_ScaleChanged () && Draw_UpdateScale ())
+	{
+		vid.recalc_refdef = true;
+		scr_fullupdate = 0;
+	}
+
 	if (vid.recalc_refdef)
 	{
 	// something changed, so reorder the screen
@@ -875,7 +883,7 @@ void SCR_UpdateScreen (void)
 	if (scr_fullupdate++ < vid.numpages)
 	{	// clear the entire screen
 		scr_copyeverything = 1;
-		Draw_TileClear (0,0,vid.width,vid.height);
+		Draw_TileClear (0,0,vid.conwidth,vid.conheight);
 		Sbar_Changed ();
 	}
 
@@ -961,7 +969,7 @@ void SCR_UpdateScreen (void)
 		vrect.x = 0;
 		vrect.y = 0;
 		vrect.width = vid.width;
-		vrect.height = vid.height - sb_lines;
+		vrect.height = vid.height - sb_lines * draw_scale;
 		vrect.pnext = 0;
 	
 		VID_Update (&vrect);

@@ -37,3 +37,7 @@ int  UDP_GetAddrFromName (char *name, struct qsockaddr *addr);
 int  UDP_AddrCompare (struct qsockaddr *addr1, struct qsockaddr *addr2);
 int  UDP_GetSocketPort (struct qsockaddr *addr);
 int  UDP_SetSocketPort (struct qsockaddr *addr, int port);
+
+// RQUAKE (net_udp.c)
+qboolean UDP_IsMe (struct qsockaddr *addr);
+void UDP_AddressFor (struct qsockaddr *peer, struct qsockaddr *addr);

@@ -23,37 +23,19 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define BAN_TEST
 
 #ifdef BAN_TEST
-#if defined(_WIN32)
-#include <windows.h>
-#elif defined (NeXT)
+// RQUAKE: the system's own address structures. id declared copies here with
+// "unsigned long" in them: 8 bytes on a 64-bit system, so the address was
+// read from the wrong place, always 0, and that is an empty ban list's
+// address: every player who tried to join was "banned".
+#include <sys/types.h>
 #include <sys/socket.h>
+#include <netinet/in.h>
 #include <arpa/inet.h>
-#else
-#define AF_INET 		2	/* internet */
-struct in_addr
-{
-	union
-	{
-		struct { unsigned char s_b1,s_b2,s_b3,s_b4; } S_un_b;
-		struct { unsigned short s_w1,s_w2; } S_un_w;
-		unsigned long S_addr;
-	} S_un;
-};
-#define	s_addr	S_un.S_addr	/* can be used for most tcp & ip code */
-struct sockaddr_in
-{
-    short			sin_family;
-    unsigned short	sin_port;
-	struct in_addr	sin_addr;
-    char			sin_zero[8];
-};
-char *inet_ntoa(struct in_addr in);
-unsigned long inet_addr(const char *cp);
-#endif
 #endif	// BAN_TEST
 
 #include "quakedef.h"
 #include "net_dgrm.h"
+#include "net_udp.h"
 
 // these two macros are to make the code more readable
 #define sfunc	net_landrivers[sock->landriver]
@@ -99,8 +81,8 @@ char *StrAddr (struct qsockaddr *addr)
 
 
 #ifdef BAN_TEST
-unsigned long banAddr = 0x00000000;
-unsigned long banMask = 0xffffffff;
+unsigned int banAddr = 0x00000000;		// RQUAKE: (network order, 32 bits)
+unsigned int banMask = 0xffffffff;
 
 void NET_Ban_f (void)
 {
@@ -357,6 +339,12 @@ int	Datagram_GetMessage (qsocket_t *sock)
 			continue;
 		}
 
+		// RQUAKE: the length the packet claims must be the length it has
+		if ((BigLong(packetBuffer.length) & NETFLAG_LENGTH_MASK) != length)
+		{
+			shortPacketCount++;
+			continue;
+		}
 		length = BigLong(packetBuffer.length);
 		flags = length & (~NETFLAG_LENGTH_MASK);
 		length &= NETFLAG_LENGTH_MASK;
@@ -438,6 +426,13 @@ int	Datagram_GetMessage (qsocket_t *sock)
 			sock->receiveSequence++;
 
 			length -= NET_HEADERSIZE;
+
+			// RQUAKE: a message bigger than there's room for: not Quake
+			if (sock->receiveMessageLength + length > NET_MAXMESSAGE)
+			{
+				Con_Printf("Oversized message from %s\n", sock->address);
+				return -1;
+			}
 
 			if (flags & NETFLAG_EOM)
 			{
@@ -827,6 +822,22 @@ void Datagram_Listen (qboolean state)
 }
 
 
+// RQUAKE: a number for this run of Quake (see CCREP_SERVER_INFO), never 0
+static int Datagram_ServerId (void)
+{
+	static int	id;
+
+	if (!id)
+	{
+		FILE	*f = fopen ("/dev/urandom", "rb");
+		if (!f || fread (&id, sizeof(id), 1, f) != 1 || !id)
+			id = (int)(Sys_FloatTime () * 1000000) | 1;
+		if (f)
+			fclose (f);
+	}
+	return id;
+}
+
 static qsocket_t *_Datagram_CheckNewConnections (void)
 {
 	struct qsockaddr clientaddr;
@@ -847,7 +858,7 @@ static qsocket_t *_Datagram_CheckNewConnections (void)
 	SZ_Clear(&net_message);
 
 	len = dfunc.Read (acceptsock, net_message.data, net_message.maxsize, &clientaddr);
-	if (len < sizeof(int))
+	if (len < (int)sizeof(int))		// RQUAKE: (-1, an error, passed)
 		return NULL;
 	net_message.cursize = len;
 
@@ -872,12 +883,17 @@ static qsocket_t *_Datagram_CheckNewConnections (void)
 		MSG_WriteLong(&net_message, 0);
 		MSG_WriteByte(&net_message, CCREP_SERVER_INFO);
 		dfunc.GetSocketAddr(acceptsock, &newaddr);
+		UDP_AddressFor (&clientaddr, &newaddr);		// RQUAKE
 		MSG_WriteString(&net_message, dfunc.AddrToString(&newaddr));
-		MSG_WriteString(&net_message, hostname.string);
-		MSG_WriteString(&net_message, sv.name);
+		// (id's clients have room for 15 letters, and don't check)
+		MSG_WriteString(&net_message, va ("%.15s", hostname.string));
+		MSG_WriteString(&net_message, va ("%.15s", sv.name));
 		MSG_WriteByte(&net_message, net_activeconnections);
 		MSG_WriteByte(&net_message, svs.maxclients);
 		MSG_WriteByte(&net_message, NET_PROTOCOL_VERSION);
+		// RQUAKE: this server's own number (id's clients don't read this
+		// far): the same server heard on two networks is one game
+		MSG_WriteLong(&net_message, Datagram_ServerId ());
 		*((int *)net_message.data) = BigLong(NETFLAG_CTL | (net_message.cursize & NETFLAG_LENGTH_MASK));
 		dfunc.Write (acceptsock, net_message.data, net_message.cursize, &clientaddr);
 		SZ_Clear(&net_message);
@@ -988,7 +1004,7 @@ static qsocket_t *_Datagram_CheckNewConnections (void)
 	// check for a ban
 	if (clientaddr.sa_family == AF_INET)
 	{
-		unsigned long testAddr;
+		unsigned int testAddr;
 		testAddr = ((struct sockaddr_in *)&clientaddr)->sin_addr.s_addr;
 		if ((testAddr & banMask) == banAddr)
 		{
@@ -1106,10 +1122,10 @@ static void _Datagram_SearchForHosts (qboolean xmit)
 	int		n;
 	int		i;
 	struct qsockaddr readaddr;
-	struct qsockaddr myaddr;
 	int		control;
-
-	dfunc.GetSocketAddr (dfunc.controlSock, &myaddr);
+	int		id;
+	char	name[16], map[16];
+	int		users, maxusers, version;
 	if (xmit)
 	{
 		SZ_Clear(&net_message);
@@ -1130,7 +1146,7 @@ static void _Datagram_SearchForHosts (qboolean xmit)
 		net_message.cursize = ret;
 
 		// don't answer our own query
-		if (dfunc.AddrCompare(&readaddr, &myaddr) >= 0)
+		if (UDP_IsMe (&readaddr))
 			continue;
 
 		// is the cache full?
@@ -1150,10 +1166,25 @@ static void _Datagram_SearchForHosts (qboolean xmit)
 		if (MSG_ReadByte() != CCREP_SERVER_INFO)
 			continue;
 
-		dfunc.GetAddrFromName(MSG_ReadString(), &readaddr);
+		// RQUAKE: the address it says it has isn't used: where the answer
+		// came from is where it is. (A server that had only its own name
+		// to go by said 127.0.1.1, and clients connected to themselves.)
+		MSG_ReadString();
+		snprintf(name, sizeof(name), "%s", MSG_ReadString());
+		snprintf(map, sizeof(map), "%s", MSG_ReadString());
+		users = MSG_ReadByte();
+		maxusers = MSG_ReadByte();
+		version = MSG_ReadByte();
+		if (msg_badread || !name[0])
+			continue;
+		id = MSG_ReadLong();		// (id's servers don't send one)
+		if (msg_badread)
+			id = 0;
+
 		// search the cache for this server
 		for (n = 0; n < hostCacheCount; n++)
-			if (dfunc.AddrCompare(&readaddr, &hostcache[n].addr) == 0)
+			if (dfunc.AddrCompare(&readaddr, &hostcache[n].addr) == 0
+				|| (id && hostcache[n].id == id))
 				break;
 
 		// is it already there?
@@ -1162,11 +1193,12 @@ static void _Datagram_SearchForHosts (qboolean xmit)
 
 		// add it
 		hostCacheCount++;
-		Q_strcpy(hostcache[n].name, MSG_ReadString());
-		Q_strcpy(hostcache[n].map, MSG_ReadString());
-		hostcache[n].users = MSG_ReadByte();
-		hostcache[n].maxusers = MSG_ReadByte();
-		if (MSG_ReadByte() != NET_PROTOCOL_VERSION)
+		Q_strcpy(hostcache[n].name, name);
+		Q_strcpy(hostcache[n].map, map);
+		hostcache[n].users = users;
+		hostcache[n].maxusers = maxusers;
+		hostcache[n].id = id;
+		if (version != NET_PROTOCOL_VERSION)
 		{
 			Q_strcpy(hostcache[n].cname, hostcache[n].name);
 			hostcache[n].cname[14] = 0;
@@ -1330,8 +1362,8 @@ static qsocket_t *_Datagram_Connect (char *host)
 	if (ret == CCREP_REJECT)
 	{
 		reason = MSG_ReadString();
-		Con_Printf(reason);
-		Q_strncpy(m_return_reason, reason, 31);
+		Con_Printf("%s", reason);		// RQUAKE: (not a format string)
+		snprintf(m_return_reason, 32, "%s", reason);
 		goto ErrorReturn;
 	}
 

@@ -1,0 +1,35 @@
+# Raspberry Quake - Raspberry Pi 5 boot configuration (read by the firmware).
+# Like the Pi 4 image, it drives an HDMI monitor. The Pi 5 has no 3.5 mm
+# jack: sound goes to the monitor or TV over HDMI, or to a USB sound card
+# if one is plugged in (RQUAKE_AUDIO_CARD=auto in rquake.env).
+# See https://www.raspberrypi.com/documentation/computers/config_txt.html
+
+kernel=Image
+arm_64bit=1
+disable_overscan=1
+disable_splash=1
+boot_delay=0
+
+# KMS display driver (vc4/HVS on the Pi 5). The connected monitor's
+# preferred mode is used, on either HDMI port. HDMI audio (ALSA cards
+# vc4hdmi0 and vc4hdmi1) comes with it.
+dtoverlay=vc4-kms-v3d
+
+# Bluetooth and Wi-Fi are unused (keyboard and mouse are USB, networking
+# is Ethernet): switch them off, which also removes their firmware errors
+# from the boot log. (The serial console is on the Pi 5's own UART
+# connector, ttyAMA10.)
+dtoverlay=disable-bt
+dtoverlay=disable-wifi
+
+# Raspberry Pi Touch Display 2, 10.1" (Ilitek ILI79600, 1200x1920 portrait,
+# 4-lane DSI) instead of an HDMI monitor: uncomment the two lines below.
+# The panel is natively portrait; Raspberry Quake rotates in software while
+# it scales, so no rotation is set here. Leave them commented out without
+# the panel: the display driver would wait for it and HDMI stay dark. The
+# panel has no speakers: use HDMI audio or a USB sound card with it.
+#
+# The overlay drives the connector labelled "CAM/DISP 1" by default. If the
+# ribbon is in "CAM/DISP 0" instead, add ",dsi0" to the overlay line.
+#display_auto_detect=0
+#dtoverlay=vc4-kms-dsi-ili79600-10-1inch

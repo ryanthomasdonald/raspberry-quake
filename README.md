@@ -72,9 +72,9 @@ paks come out byte for byte identical to the reference copies.
 
 | Part    | |
 |---------|-|
-| Board   | **Raspberry Pi 4 Model B** (any RAM size) |
+| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image; not yet tested on one) |
 | Display | **Any HDMI monitor** (the main target: 1920x1200) |
-| Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card |
+| Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card (the Pi 5 has no jack: USB if there is one, else HDMI) |
 | Input   | USB keyboard + USB mouse |
 
 ## Video modes
@@ -94,6 +94,13 @@ the console:
 | 6 | **800x600** | square (the default: an exact 2x on 1920x1200) |
 | 7 | 1024x768 | square |
 | 8 | 1280x960 | square (the renderer's limit is 1280x1024) |
+
+Menus, the status bar, the console, messages and the end-of-level screens
+are drawn at a whole-number scale on top, centred, so they look as they
+did at 320x200 in every mode: 2x at 640x480 and 800x600, 4x at 1280x960
+(automatic). Options > Video Options > **Menus & HUD** (Left/Right), or
+`scr_scale N` in the console, picks another size (1x is id's own: small
+at high resolutions).
 
 How the picture is put on the screen is `RQUAKE_FIT` in `rquake.env`:
 
@@ -151,6 +158,32 @@ Mouse speed starts at 4 (id's default was 3). `freelook 0` in the
 console gives back id's original mouse, which walks forward and back
 unless the mouse-look key is held.
 
+## Multiplayer
+
+Two or more Raspberry Pis (up to 16 players), each with its own screen,
+keyboard, mouse and Quake CD image.
+
+**Connect them** with network cables: two Pis with one ordinary cable from
+one to the other, or more through a router or switch. There's nothing to
+configure. (Ethernet only, no Wi-Fi. A release image's network is off
+until you use Multiplayer, and off again once Quake quits.)
+
+* **On one Pi:** Multiplayer > **New Game**, choose the settings
+  (deathmatch or co-op, players, frag and time limits, level), then
+  **begin game**. The host plays too.
+* **On the others:** Multiplayer > **Join a Game** > **Search for local
+  games**, then pick the game from the list. The first time, the network
+  needs up to about 15 seconds to get an address; the search waits for it.
+* **Setup** has your name and colours, and the name your games are listed
+  under (`pi-` and four letters of the Pi's Ethernet address, unless you
+  change it). All are remembered.
+* Players come and go as they like, in the middle of a game too. A player
+  whose cable is pulled is dropped after 20 seconds
+  (`net_messagetimeout`). If the host quits, the game ends for everyone.
+* `T` talks to everyone; `Tab` shows the scores.
+* Everyone needs the level that's being played: with the shareware data,
+  that's episode 1.
+
 ## Settings: `rquake.env`
 
 `rquake.env` on the boot partition is read at every start. The main
@@ -158,7 +191,8 @@ settings: `RQUAKE_ARGS` (extra Quake arguments), `RQUAKE_FIT`,
 `RQUAKE_VIDMODE` (the mode before `config.cfg` is read), `RQUAKE_STATS`
 (`off`, `simple`, `verbose`), `RQUAKE_ROTATE`, `RQUAKE_AUDIO_CARD`
 (`Headphones`, `hdmi`, `usb`, `auto`), `RQUAKE_AUDIO_HW_DB`,
-`RQUAKE_MODE` (the display's own mode) and `RQUAKE_VSYNC`. Each is
+`RQUAKE_MODE` (the display's own mode), `RQUAKE_VSYNC`, and
+`RQUAKE_MOUSE_POLL_MS` and `RQUAKE_MOUSE_SMOOTH` (the mouse). Each is
 explained in the file.
 
 ## SD card layout
@@ -187,11 +221,42 @@ changing the engine). The result is `output-pi4/images/sdcard.img`.
 Anything in the repository's `CD/` folder (never committed) is copied
 onto the card, so a development card can start with the game.
 
+For the Raspberry Pi 5 (the images aren't interchangeable):
+
+```bash
+RQUAKE_BOARD=pi5 scripts/build.sh
+```
+
+That one lands in `output-pi5/images/sdcard.img`.
+
 This is a **development image**: it has a root login (password `quake`)
 on the serial console (GPIO 14/15, 115200 baud), over SSH (Ethernet,
 DHCP) and on the panel after Quake quits. Logs: `/tmp/rquake.log` and
 `/tmp/rquake-cd.log`. `RQUAKE_RELEASE=1 scripts/build.sh` builds a
 release image with none of that (`buildroot/configs/release.fragment`).
+
+### In a browser (the web build)
+
+The same engine also builds for the browser with Emscripten (no SDL, no
+emulator; one thread): WebGL2 draws the 8-bit frame through its palette
+(the picture 4:3, whole multiples of the mode when the window allows),
+the Pi's own mixer feeds an AudioWorklet, the keyboard and mouse (Pointer
+Lock) arrive as the Pi's key codes, and saves and `config.cfg` are kept in
+IndexedDB. The **CD music is the CD's own audio**, streamed from the disc
+image on the server a second at a time (HTTP Range requests), as the Pi
+plays it from the card. The browser starts in 640x480.
+
+```bash
+source ~/emsdk/emsdk_env.sh
+web/package.sh OUT/ QUAKE.cue          # the engine, the game, the disc
+```
+
+`OUT/` is then the package: `rquake.mjs` + `rquake.wasm`, `id1/*.pak`
+(unpacked from your CD by `rquake-cd`), `disc/` (your image) and
+`manifest.json` (every file's size and SHA-256, and the CD's track
+table). `web/index.html` is a bare page that plays it; the portfolio site
+loads it the same way. The game's files are copyrighted: never put them
+in a public repository.
 
 ### On a PC
 

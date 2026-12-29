@@ -45,3 +45,4 @@ Temporary Items
 /dist/
 build-*/
 *.o
+__pycache__/

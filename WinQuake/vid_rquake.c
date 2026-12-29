@@ -107,11 +107,13 @@ static void VID_StatsLines (void)
 	rv_get_info (info);
 	LINE ("MONITOR", info->monitor[0] ? white : grey, "%s",
 		  info->monitor[0] ? info->monitor : "UNKNOWN");
+	if (ri_mouse_hz ())
+		LINE ("MOUSE", white, "%d HZ", ri_mouse_hz ());
 	LINE ("OUTPUT", white, "%s", info->connector);
 	LINE ("MODE", info->preferred ? white : yellow, "%dX%d %d.%02dHZ",
 		  info->phys_w, info->phys_h, info->refresh_mhz / 1000,
 		  info->refresh_mhz % 1000 / 10);
-	LINE ("GAME", white, "%dX%d", vid.width, vid.height);
+	LINE ("GAME", white, "%dX%d, 2D %dX", vid.width, vid.height, draw_scale);
 	if (info->img_w == (int)vid.width && info->img_h == (int)vid.height)
 		LINE ("FIT", white, "1:1 NATIVE");
 	else
@@ -136,7 +138,11 @@ VID_ModeFits: the mode's image fits on the screen (1:1 in the native fit)
 */
 static int VID_ModeFits (int m)
 {
+#ifdef __EMSCRIPTEN__
+	return 1;	// (the browser: the page sizes the canvas, the shader scales)
+#else
 	return vid_modes[m].width <= display.log_w && vid_modes[m].height <= display.log_h;
+#endif
 }
 
 void VID_SetPalette (unsigned char *palette)
@@ -205,6 +211,9 @@ int VID_SetMode (int modenum, unsigned char *palette)
 	vid_surfcache = ((byte *)d_pzbuffer) + zsize;
 	vid.conbuffer = vid.buffer = (pixel_t *)(((byte *)d_pzbuffer) + zsize + tsize);
 	D_InitCaches (vid_surfcache, tsize);
+
+	// the 2D canvas (menus, HUD, console: scr_scale, draw.c) for this size
+	Draw_UpdateScale ();
 
 	VID_SetPalette (palette);
 	vid.recalc_refdef = 1;		// force a surface cache flush
@@ -294,7 +303,7 @@ static void VID_DrawSimpleStats (void)
 	for (i = 0; i < n; i++)
 	{
 		len = strlen (lines[i]);
-		x = vid.width - 8 * len - 8;
+		x = vid.conwidth - 8 * len - 8;
 		if (x < 0)
 			x = 0;
 		Draw_String (x, 8 + i * 10, (char *)lines[i]);
@@ -303,6 +312,7 @@ static void VID_DrawSimpleStats (void)
 
 void VID_Update (vrect_t *rects)
 {
+	static int	frames, mouse_hz;	// as the stats panel says
 	int		w, h;
 
 	if (!video_up)
@@ -316,6 +326,13 @@ void VID_Update (vrect_t *rects)
 	}
 	rv_present (vid.buffer);
 	rst_frame ();
+
+	// (the mouse's rate is measured, and never quite the same)
+	if (++frames % 32 == 0 && abs (ri_mouse_hz () - mouse_hz) * 5 > mouse_hz)
+	{
+		mouse_hz = ri_mouse_hz ();
+		VID_StatsLines ();
+	}
 
 	if (vid_vsync.value != vsync_set)
 	{
@@ -386,7 +403,15 @@ static void VID_MenuDraw (void)
 			M_DrawCharacter (48, y + row * 8, 12 + ((int)(realtime * 4) & 1));
 		row++;
 	}
-	y += row * 8 + 12;
+	y += row * 8 + 8;
+	// the 2D scale (scr_scale): menus, status bar, console, messages
+	if (scr_scale.value <= 0)
+		sprintf (text, "Auto (%dx)", draw_scale);
+	else
+		sprintf (text, "%dx", draw_scale);
+	M_Print (16, y, "  Menus & HUD:");
+	M_PrintWhite (16 + 15 * 8, y, text);
+	y += 12;
 	M_Print (16, y, "Enter: switch to the mode");
 	// how the current mode is put on the screen
 	if (display.img_w == (int)vid.width && display.img_h == (int)vid.height)
@@ -395,6 +420,7 @@ static void VID_MenuDraw (void)
 		sprintf (text, "Shown at %dx%d, %s", display.img_w, display.img_h,
 				 display.filtered ? "smoothed" : "exact");
 	M_Print (16, y + 8, text);
+	M_Print (16, y + 16, "Left/Right: menus & HUD size");
 }
 
 static void VID_MenuKey (int key)
@@ -432,6 +458,26 @@ static void VID_MenuKey (int key)
 		S_LocalSound ("misc/menu1.wav");
 		Cvar_SetValue ("vid_mode", (float)vid_menu_cursor);	// (VID_Update)
 		break;
+
+	case K_LEFTARROW:		// menus & HUD: Auto, 1x .. the largest
+	case K_RIGHTARROW:
+		{
+			int	max = vid.width / 320, s = (int)scr_scale.value;
+			if ((int)vid.height / 200 < max)
+				max = vid.height / 200;
+			if (max < 1)
+				max = 1;
+			if (s < 0 || s > max)
+				s = 0;
+			s += key == K_RIGHTARROW ? 1 : -1;	// (0 = Auto, after the largest)
+			if (s > max)
+				s = 0;
+			if (s < 0)
+				s = max;
+			S_LocalSound ("misc/menu3.wav");
+			Cvar_SetValue ("scr_scale", (float)s);	// (SCR_UpdateScreen)
+		}
+		break;
 	}
 }
 
@@ -450,7 +496,7 @@ cvar_t	freelook = {"freelook", "1", true};
 
 static int		input_up;
 static float	mouse_x, mouse_y, old_mouse_x, old_mouse_y;
-static int		mx, my;
+static float	mx, my;		// since the last frame, in even shares (motion.h)
 
 // Linux KEY_* code -> Quake key (0: none)
 static int MapKey (int code)
@@ -553,9 +599,7 @@ void Sys_SendKeyEvents (void)
 			if (k)
 				Key_Event (k, ev.value != 0);
 			break;
-		case RI_MOUSE_MOTION:
-			mx += ev.dx;
-			my += ev.dy;
+		case RI_MOUSE_MOTION:	// (ri_motion, in IN_MouseMove)
 			break;
 		case RI_MOUSE_WHEEL:
 			k = ev.value > 0 ? K_MWHEELUP : K_MWHEELDOWN;
@@ -595,6 +639,7 @@ void IN_MouseMove (usercmd_t *cmd)
 {
 	int		mlook = (in_mlook.state & 1) || freelook.value;
 
+	ri_motion (&mx, &my);
 	if (m_filter.value)
 	{
 		mouse_x = (mx + old_mouse_x) * 0.5;
@@ -607,7 +652,6 @@ void IN_MouseMove (usercmd_t *cmd)
 	}
 	old_mouse_x = mx;
 	old_mouse_y = my;
-	mx = my = 0;
 
 	mouse_x *= sensitivity.value;
 	mouse_y *= sensitivity.value;
@@ -645,6 +689,6 @@ void IN_Move (usercmd_t *cmd)
 
 void IN_ClearStates (void)
 {
-	mx = my = 0;
+	ri_motion (&mx, &my);	// (forgotten)
 	old_mouse_x = old_mouse_y = 0;
 }

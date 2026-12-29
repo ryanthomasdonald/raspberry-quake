@@ -10,6 +10,12 @@ disable_overscan=1
 disable_splash=1
 boot_delay=0
 
+# 1.8 GHz instead of 1.5 on the Pi 4 boards rated for it (the later,
+# "C0" chips; Raspberry Pi OS sets this too). Not an overclock: the
+# firmware ignores it on boards that can't. Quake draws on one core, which
+# gains the whole fifth. (From Raspberry DOOM.)
+arm_boost=1
+
 # Analogue audio on the 3.5 mm jack (ALSA card "Headphones").
 # Keep this ABOVE every dtoverlay= line: a dtparam after a dtoverlay
 # applies to that overlay. (vc4-kms-v3d has its own "audio" parameter, so

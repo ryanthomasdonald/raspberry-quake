@@ -47,6 +47,10 @@ void ra_set_volume(int handle, int lvol, int rvol);
  * outside the voice lock; NULL removes it. */
 typedef void (*ra_source_fn)(int32_t *acc, int frames);
 void ra_set_source(ra_source_fn fn);
+#ifdef __EMSCRIPTEN__
+/* The browser build (audio_web.c): the window minimized (1) or back (0). */
+void ra_web_pause(int paused);
+#endif
 
 /* ---- mixer core (mixer.c), used by the backends and the tests ---- */
 void ra_mixer_reset(void);

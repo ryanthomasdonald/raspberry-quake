@@ -63,8 +63,10 @@ int messagesReceived = 0;
 int unreliableMessagesSent = 0;
 int unreliableMessagesReceived = 0;
 
-cvar_t	net_messagetimeout = {"net_messagetimeout","300"};
-cvar_t	hostname = {"hostname", "UNNAMED"};
+// RQUAKE: 20 seconds (id's 300 suited modems: a player whose cable came out
+// stood there for five minutes)
+cvar_t	net_messagetimeout = {"net_messagetimeout","20"};
+cvar_t	hostname = {"hostname", "UNNAMED", true};	// RQUAKE: kept
 
 qboolean	configRestored = false;
 cvar_t	config_com_port = {"_config_com_port", "0x3f8", true};
@@ -210,6 +212,10 @@ static void MaxPlayers_f (void)
 	n = Q_atoi(Cmd_Argv(1));
 	if (n < 1)
 		n = 1;
+	// RQUAKE: a single player game after a cooperative one played by its
+	// rules (dying put you back at the start of the level as it stood)
+	if (n == 1)
+		Cvar_Set ("coop", "0");
 	if (n > svs.maxclientslimit)
 	{
 		n = svs.maxclientslimit;
@@ -291,10 +297,40 @@ static void PrintSlistTrailer(void)
 }
 
 
+// RQUAKE: a search waits for the network, which may only just have been
+// turned on: up to these many seconds without a cable, or for an address
+#define	SLIST_WAIT_CABLE	8
+#define	SLIST_WAIT_ADDRESS	20
+static double	slistWaitStart;
+static qboolean	slistNoWait;		// NET_Connect's: the game stands still
+static int		slistNetState;
+
+static qboolean Slist_NetworkWait (void)
+{
+	double	waited = Sys_FloatTime() - slistWaitStart;
+
+	slistNetState = NET_State ();
+	if (slistNoWait)
+		return false;
+	if (slistNetState == NETSTATE_NOCABLE)
+		return waited < SLIST_WAIT_CABLE;
+	if (slistNetState == NETSTATE_WAITING)
+		return waited < SLIST_WAIT_ADDRESS;
+	return false;
+}
+
+int NET_SearchState (void)
+{
+	return slistNetState;
+}
+
 void NET_Slist_f (void)
 {
 	if (slistInProgress)
 		return;
+
+	NET_BringUp ();
+	slistWaitStart = Sys_FloatTime();
 
 	if (! slistSilent)
 	{
@@ -323,8 +359,12 @@ static void Slist_Send(void)
 		dfunc.SearchForHosts (true);
 	}
 
-	if ((Sys_FloatTime() - slistStartTime) < 0.5)
-		SchedulePollProcedure(&slistSendProcedure, 0.75);
+	// RQUAKE: three times (id: twice; one lost packet shouldn't matter),
+	// counted from when the network is there
+	if (Slist_NetworkWait ())
+		slistStartTime = Sys_FloatTime();
+	if ((Sys_FloatTime() - slistStartTime) < 1.0)
+		SchedulePollProcedure(&slistSendProcedure, 0.5);
 }
 
 
@@ -342,6 +382,8 @@ static void Slist_Poll(void)
 	if (! slistSilent)
 		PrintSlist();
 
+	if (Slist_NetworkWait ())
+		slistStartTime = Sys_FloatTime();
 	if ((Sys_FloatTime() - slistStartTime) < 1.5)
 	{
 		SchedulePollProcedure(&slistPollProcedure, 0.1);
@@ -397,11 +439,31 @@ qsocket_t *NET_Connect (char *host)
 		}
 	}
 
+	// RQUAKE: an address needs no search (id looked for games first, 1.5
+	// seconds with the picture frozen, and that emptied the list besides)
+	if (host && host[0] >= '0' && host[0] <= '9')
+	{
+		NET_BringUp ();
+		slistNoWait = false;
+		slistWaitStart = Sys_FloatTime();
+		if (Slist_NetworkWait ())
+		{	// (only just turned on: a few seconds for an address)
+			Con_Printf ("Connecting to the network...\n");
+			SCR_UpdateScreen ();
+			while (Slist_NetworkWait ())
+				Sys_Sleep ();
+		}
+		SetNetTime();
+		goto JustDoIt;
+	}
+
 	slistSilent = host ? true : false;
+	slistNoWait = true;
 	NET_Slist_f ();
 
 	while(slistInProgress)
 		NET_Poll();
+	slistNoWait = false;
 
 	if (host == NULL)
 	{

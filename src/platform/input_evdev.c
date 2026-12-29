@@ -3,6 +3,7 @@
  */
 #define _GNU_SOURCE
 #include "input.h"
+#include "motion.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_DEVS 16
@@ -28,6 +30,7 @@ typedef struct {
     int fd;
     char path[32];
     int acc_dx, acc_dy;   /* relative motion since the last SYN_REPORT */
+    motion move;
 } dev;
 
 static struct {
@@ -37,12 +40,25 @@ static struct {
     int watching;         /* inotify watch on /dev/input is active */
     ri_event q[QUEUE_LEN];
     int q_head, q_tail;
+    float raw_dx, raw_dy; /* reported since the last ri_motion */
+    int smooth;
+    int hz;
     int initialised;
 } I = { .inotify_fd = -1 };
 
 static void push(const ri_event *e)
 {
     int next = (I.q_tail + 1) % QUEUE_LEN;
+
+    /* a mouse can report a thousand times a second: motion after motion is one */
+    if (e->type == RI_MOUSE_MOTION && I.q_head != I.q_tail) {
+        ri_event *last = &I.q[(I.q_tail + QUEUE_LEN - 1) % QUEUE_LEN];
+        if (last->type == RI_MOUSE_MOTION) {
+            last->dx += e->dx;
+            last->dy += e->dy;
+            return;
+        }
+    }
     if (next == I.q_head)
         return; /* queue full: drop rather than block */
     I.q[I.q_tail] = *e;
@@ -78,6 +94,8 @@ static void try_open(const char *path)
         return;
     }
     ioctl(fd, EVIOCGRAB, (void *)1);
+    int clock = CLOCK_MONOTONIC; /* for the time of each report */
+    ioctl(fd, EVIOCSCLOCKID, &clock);
 
     char name[128] = "?";
     ioctl(fd, EVIOCGNAME(sizeof(name)), name);
@@ -131,6 +149,8 @@ int ri_init(void)
 {
     if (I.initialised)
         return 0;
+    const char *smooth = getenv("RQUAKE_MOUSE_SMOOTH");
+    I.smooth = !smooth || !*smooth || atoi(smooth) != 0;
     I.inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     try_watch();
     scan();
@@ -176,6 +196,11 @@ static void handle(dev *d, const struct input_event *e)
             out.dy = d->acc_dy;
             d->acc_dx = d->acc_dy = 0;
             push(&out);
+            I.raw_dx += out.dx;
+            I.raw_dy += out.dy;
+            motion_report(&d->move, e->input_event_sec + e->input_event_usec * 1e-6, out.dx, out.dy);
+            if (d->move.ngaps >= 8 && d->move.period > 0)
+                I.hz = (int)(1.0 / d->move.period + 0.5);
         }
         break;
     }
@@ -223,6 +248,30 @@ int ri_poll(ri_event *ev)
     *ev = I.q[I.q_head];
     I.q_head = (I.q_head + 1) % QUEUE_LEN;
     return 1;
+}
+
+void ri_motion(float *dx, float *dy)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    *dx = *dy = 0;
+    for (int i = 0; i < I.ndevs; i++) {
+        float x, y;
+        motion_take(&I.devs[i].move, t.tv_sec + t.tv_nsec * 1e-9, &x, &y);
+        *dx += x;
+        *dy += y;
+    }
+    if (!I.smooth) {
+        *dx = I.raw_dx;
+        *dy = I.raw_dy;
+    }
+    I.raw_dx = I.raw_dy = 0;
+}
+
+int ri_mouse_hz(void)
+{
+    return I.hz;
 }
 
 void ri_shutdown(void)

@@ -109,9 +109,13 @@ M_DrawCharacter
 Draws one solid graphics character
 ================
 */
+// RQUAKE: menus are laid out for 320x200; centre them on the 2D canvas
+// (horizontally as id did, and now vertically too)
+#define	M_YOFS	((int)(vid.conheight - 200) >> 1)
+
 void M_DrawCharacter (int cx, int line, int num)
 {
-	Draw_Character ( cx + ((vid.width - 320)>>1), line, num);
+	Draw_Character ( cx + ((vid.conwidth - 320)>>1), line + M_YOFS, num);
 }
 
 void M_Print (int cx, int cy, char *str)
@@ -136,12 +140,12 @@ void M_PrintWhite (int cx, int cy, char *str)
 
 void M_DrawTransPic (int x, int y, qpic_t *pic)
 {
-	Draw_TransPic (x + ((vid.width - 320)>>1), y, pic);
+	Draw_TransPic (x + ((vid.conwidth - 320)>>1), y + M_YOFS, pic);
 }
 
 void M_DrawPic (int x, int y, qpic_t *pic)
 {
-	Draw_Pic (x + ((vid.width - 320)>>1), y, pic);
+	Draw_Pic (x + ((vid.conwidth - 320)>>1), y + M_YOFS, pic);
 }
 
 byte identityTable[256];
@@ -174,7 +178,7 @@ void M_BuildTranslationTable(int top, int bottom)
 
 void M_DrawTransPicTranslate (int x, int y, qpic_t *pic)
 {
-	Draw_TransPicTranslate (x + ((vid.width - 320)>>1), y, pic, translationTable);
+	Draw_TransPicTranslate (x + ((vid.conwidth - 320)>>1), y + M_YOFS, pic, translationTable);
 }
 
 
@@ -605,6 +609,7 @@ void M_Save_Key (int k)
 /* MULTIPLAYER MENU */
 
 int	m_multiplayer_cursor;
+extern int	m_net_cursor;
 #define	MULTIPLAYER_ITEMS	3
 
 
@@ -661,13 +666,21 @@ void M_MultiPlayer_Key (int key)
 		switch (m_multiplayer_cursor)
 		{
 		case 0:
-			if (serialAvailable || ipxAvailable || tcpipAvailable)
-				M_Menu_Net_f ();
-			break;
-
 		case 1:
-			if (serialAvailable || ipxAvailable || tcpipAvailable)
+			if (serialAvailable || ipxAvailable)
 				M_Menu_Net_f ();
+			else if (tcpipAvailable)
+			{
+				// RQUAKE: no choice of modem, IPX or TCP/IP to make;
+				// a new game goes straight to its settings
+				m_net_cursor = 3;		// (TCPIPConfig)
+				M_Menu_LanConfig_f ();
+				if (StartingGame)
+				{
+					M_ConfigureNetSubsystem ();
+					M_Menu_GameOptions_f ();
+				}
+			}
 			break;
 
 		case 2:
@@ -2192,10 +2205,8 @@ void M_Menu_LanConfig_f (void)
 	m_entersound = true;
 	if (lanConfig_cursor == -1)
 	{
-		if (JoiningGame && TCPIPConfig)
-			lanConfig_cursor = 2;
-		else
-			lanConfig_cursor = 1;
+		// RQUAKE: "Search for local games" first (id: typing an address)
+		lanConfig_cursor = 1;
 	}
 	if (StartingGame && lanConfig_cursor == 2)
 		lanConfig_cursor = 1;
@@ -2204,6 +2215,7 @@ void M_Menu_LanConfig_f (void)
 
 	m_return_onerror = false;
 	m_return_reason[0] = 0;
+	NET_BringUp ();		// RQUAKE: (the Pi's network is off until now)
 }
 
 
@@ -2234,7 +2246,19 @@ void M_LanConfig_Draw (void)
 	if (IPXConfig)
 		M_Print (basex+9*8, 52, my_ipx_address);
 	else
-		M_Print (basex+9*8, 52, my_tcpip_address);
+		// RQUAKE: as it is now
+		switch (NET_State ())
+		{
+		case NETSTATE_NOCABLE:
+			M_PrintWhite (basex+9*8, 52, "no network cable");
+			break;
+		case NETSTATE_WAITING:
+			M_Print (basex+9*8, 52, "connecting...");
+			break;
+		default:
+			M_Print (basex+9*8, 52, my_tcpip_address);
+			break;
+		}
 
 	M_Print (basex, lanConfig_cursor_table[0], "Port");
 	M_DrawTextBox (basex+8*8, lanConfig_cursor_table[0]-8, 6, 1);
@@ -2273,7 +2297,10 @@ void M_LanConfig_Key (int key)
 	switch (key)
 	{
 	case K_ESCAPE:
-		M_Menu_Net_f ();
+		if (serialAvailable || ipxAvailable)
+			M_Menu_Net_f ();
+		else
+			M_Menu_MultiPlayer_f ();	// RQUAKE: (see M_MultiPlayer_Key)
 		break;
 
 	case K_UPARROW:
@@ -2537,7 +2564,7 @@ void M_Menu_GameOptions_f (void)
 	if (maxplayers == 0)
 		maxplayers = svs.maxclients;
 	if (maxplayers < 2)
-		maxplayers = svs.maxclientslimit;
+		maxplayers = 4;		// RQUAKE: (id: the most there's room for)
 }
 
 
@@ -2657,10 +2684,8 @@ void M_GameOptions_Draw (void)
 			x = (320-26*8)/2;
 			M_DrawTextBox (x, 138, 24, 4);
 			x += 8;
-			M_Print (x, 146, "  More than 4 players   ");
-			M_Print (x, 154, " requires using command ");
-			M_Print (x, 162, "line parameters; please ");
-			M_Print (x, 170, "   see techinfo.txt.    ");
+			M_Print (x, 154, "   16 players is the    ");		// RQUAKE
+			M_Print (x, 162, "   most Quake allows.   ");
 		}
 		else
 		{
@@ -2777,7 +2802,10 @@ void M_GameOptions_Key (int key)
 	switch (key)
 	{
 	case K_ESCAPE:
-		M_Menu_Net_f ();
+		if (serialAvailable || ipxAvailable)
+			M_Menu_Net_f ();
+		else
+			M_Menu_MultiPlayer_f ();	// RQUAKE: (see M_MultiPlayer_Key)
 		break;
 
 	case K_UPARROW:
@@ -2865,6 +2893,11 @@ void M_Search_Draw (void)
 
 	if(slistInProgress)
 	{
+		// RQUAKE: say what it's waiting for
+		if (NET_SearchState () == NETSTATE_WAITING)
+			M_Print ((320/2) - ((26*8)/2), 64, "Connecting to the network.");
+		else if (NET_SearchState () == NETSTATE_NOCABLE)
+			M_Print ((320/2) - ((26*8)/2), 64, "Waiting for the network...");
 		NET_Poll();
 		return;
 	}
@@ -2881,7 +2914,10 @@ void M_Search_Draw (void)
 		return;
 	}
 
-	M_PrintWhite ((320/2) - ((22*8)/2), 64, "No Quake servers found");
+	if (NET_SearchState () == NETSTATE_NOCABLE)		// RQUAKE
+		M_PrintWhite ((320/2) - ((30*8)/2), 64, "Is the network cable plugged in?");
+	else
+		M_PrintWhite ((320/2) - ((22*8)/2), 64, "No Quake servers found");
 	if ((realtime - searchCompleteTime) < 3.0)
 		return;
 
@@ -2891,6 +2927,8 @@ void M_Search_Draw (void)
 
 void M_Search_Key (int key)
 {
+	if (key == K_ESCAPE)		// RQUAKE: (it ends by itself)
+		M_Menu_LanConfig_f ();
 }
 
 //=============================================================================
@@ -3029,7 +3067,7 @@ void M_Draw (void)
 
 		if (scr_con_current)
 		{
-			Draw_ConsoleBackground (vid.height);
+			Draw_ConsoleBackground (vid.conheight);
 			VID_UnlockBuffer ();
 			S_ExtraUpdate ();
 			VID_LockBuffer ();

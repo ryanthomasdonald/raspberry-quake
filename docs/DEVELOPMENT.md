@@ -77,8 +77,69 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   scaling step reduces to a palette lookup and copy, so the stats measure
   the renderer.
 
+* **2D on a scaled canvas.** id's 2D code assumes a 320x200 screen:
+  menus pinned to the top, the intermission at fixed positions, every
+  graphic one pixel per pixel. It now lays out on `vid.conwidth` x
+  `vid.conheight` (the screen / `draw_scale`), and `draw.c`'s `Draw_Block`
+  draws each 2D pixel as a `draw_scale` square. `scr_scale` (saved): 0 =
+  auto, the largest factor keeping the canvas at least 320x200. Menus,
+  the intermission and the finale are centred on the canvas. `sb_lines`
+  stays in 2D rows: the renderer gets `sb_lines * draw_scale`. Costs
+  nothing measurable (demo1 at 800x600: 2x no slower than 1x).
+
+* **The web build** (`make -f Makefile.rquake VIDEO=web`, `web/`): the
+  platform layer's web backends from Raspberry DOOM (`video_web.c` with
+  `rv_resize` and a 4:3 fit at whole multiples of the mode, `audio_web.c`,
+  `input_web.c`), `Sys_Frame` driven by `emscripten_set_main_loop`,
+  `net_none` (no network play), and `cd_web.c`: the CD audio streamed from
+  the disc image with Range requests (one second per request, four ahead)
+  into the same mixer at the same -6 dB. The page's controls are exported:
+  `_rquake_web_pause(0|1)`, `_rquake_web_stop()` (writes config.cfg),
+  `rquake_web_command` (ccall); the module calls `Module.rquakeQuit()` and
+  `Module.rquakeError(message)`. Files written are kept in IndexedDB
+  (`web/rquake-web.js`; `Module.rquakeRestore()` before `callMain`).
+  Checked in headless Chromium: demos, menus, CD streaming, video modes,
+  save/stop/reload/load, pause/stop of sound and GL.
+
+* **LAN play is id's own** (`net_dgrm.c` over `net_udp.c`, protocol 15,
+  UDP 26000; not DOOM's lockstep and lobby: Quake has a server, a browser
+  and joining in mid-game). What it needed:
+  - The network, from Raspberry DOOM: `/usr/sbin/rquake-net up|down`
+    (a link-local address from BusyBox `zcip`, a router's too, no route
+    out, no DNS). Quake runs `up` when multiplayer is first used
+    (`NET_BringUp`: the Join screen, a search, `connect`, hosting), with
+    none of its open files; `rquake-launch` runs `down` after it.
+  - Addresses are looked up when needed (`getifaddrs`), not once from the
+    host name (127.0.1.1 on our image: servers gave that out and clients
+    connected to themselves). Clients use the address an answer came
+    from. Searches go to each network's own broadcast address
+    (255.255.255.255 needs a default route). A server heard on two
+    networks is listed once (its number, after what id's clients read).
+  - 64-bit: `net_dgrm.c` declared its own `sockaddr_in` with a `long`
+    address, so the ban list saw 0 for everyone: "You have been banned."
+    `FIONREAD` into a `long`: now `poll`.
+  - Searches wait for a cable (8 s) and an address (20 s). A pulled cable
+    is lost packets, not a dead socket; time-out 20 s (id: 300).
+  - Packets' lengths are checked. `Q_strncpy` wrote one past the end.
+  - Up to 16 players without `-listen`; `maxplayers 1` ends co-op rules.
+  - Tests: `sudo scripts/lan-test.py GAMEDIR` (needs a BusyBox with zcip):
+    each Quake in a network namespace, on a virtual cable or switch, with
+    the image's own rquake-net: by menus only over one cable; four on a
+    switch with DHCP; a pulled cable; 10% loss; no game yet. Junk packets
+    and fake players at a host under ASan: 73,000 packets, clean. **Not
+    fuzzed: a client against a hostile server.**
+
 ## Traps already hit (don't repeat them)
 
+* **The view jumped when turning steadily: the kernel, not the engine.**
+  The Raspberry Pi's kernel polls a mouse every 16 ms at best
+  (`usbhid.mousepoll`, hid-core.c); the screen has a frame every 16.7, so
+  now and then one got two reports. Both boards' `cmdline.txt` ask for
+  1 ms, and `motion.c` gives each frame an even share. e1m1 on that
+  kernel under QEMU, a USB mouse at a steady speed: 1.7 jumps a second
+  before, none after. `RQUAKE_MOUSE_POLL_MS=16` with
+  `RQUAKE_MOUSE_SMOOTH=0` brings them back, to compare. Not tried: mice
+  that report 8000 times a second (evdev's buffer may overflow).
 * **QuakeC strings are 32-bit offsets from `pr_strings`.** On 64-bit an
   engine string (`sv.name`, a model's name, `pr_string_temp`) can be out
   of reach. Every read goes through `PR_GetString`, every engine string
@@ -106,6 +167,15 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 
 ## Next
 
+* **Loop clicks in id's own sounds** (heard on the Pi and in the browser
+  alike; also in the 1996 game): E1M1's lift, `sound/plats/plat1.wav`,
+  loops from sample 10886 to the end its "mark" (LIST) gives, 20010, two
+  samples short of the data's own end: the waveform steps 15 -> -3 there
+  (a jump of 18 where it moves 2-3), a click every 0.83 s while a lift
+  moves. The data's real last samples (0, -3) would loop smoothly.
+  medplat1 and train1 jump 12 and 2. Fix in `snd_mem.c` at load time: a
+  2-3 ms crossfade of each loop's end into its start (any data; a cvar
+  to turn it off).
 * Performance in complex scenes at 800x600. The one dip seen so far
   (to about 56 FPS) is repeatable: demo1, the Ogre's grenade from behind
   the columns. Likely the explosion's particles (every particle is a
@@ -113,6 +183,7 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   stats panel's RENDER line before changing anything.
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
-* The Pi 5 image (Raspberry DOOM's pi5 defconfig and board files).
-* LAN play: `net_udp.c` is built in; the release image needs networking.
+* The Pi 5 image on a Pi 5 (`RQUAKE_BOARD=pi5`; from Raspberry DOOM's,
+  where it's verified; here it has only been built).
+* LAN play on two Pis (only tested on virtual networks so far).
 * A boot menu, as Raspberry DOOM's loader (games, mods, settings).

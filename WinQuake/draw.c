@@ -103,12 +103,113 @@ qpic_t	*Draw_CachePic (char *path)
 
 
 /*
+===============================================================================
+
+RQUAKE: 2D scaling. Menus, the status bar, the console, centred messages
+and the intermission screens are laid out on a virtual canvas of
+vid.conwidth x vid.conheight (the screen divided by draw_scale), as on a
+320x200 screen, and every 2D pixel is drawn as a draw_scale-square block.
+scr_scale picks the factor: 0 (the default) = automatic, the largest whole
+factor that keeps the canvas at least 320x200 (2 at 640x480 and 800x600,
+4 at 1280x960, 1 at 320x200: id's own look at every resolution); N = that
+factor, if the canvas stays at least 320x200.
+
+===============================================================================
+*/
+
+cvar_t	scr_scale = {"scr_scale", "0", true};
+int		draw_scale = 1;
+static float	scale_set = -1;
+
+/*
+=============
+Draw_UpdateScale
+
+Works out draw_scale and the virtual canvas for the current mode (after a
+mode change, and when scr_scale changes). Returns true if it changed.
+=============
+*/
+qboolean Draw_UpdateScale (void)
+{
+	int		max, want, s;
+
+	max = vid.width / 320;
+	if ((int)vid.height / 200 < max)
+		max = vid.height / 200;
+	if (max < 1)
+		max = 1;
+	want = (int)scr_scale.value;
+	s = (want <= 0 || want > max) ? max : want;
+	scale_set = scr_scale.value;
+	if (s == draw_scale && vid.conwidth == vid.width / s
+		&& vid.conheight == vid.height / s)
+		return false;
+	draw_scale = s;
+	vid.conwidth = vid.width / s;
+	vid.conheight = vid.height / s;
+	return true;
+}
+
+/*
+=============
+Draw_ScaleChanged: has scr_scale been changed (the console, the menu)?
+=============
+*/
+qboolean Draw_ScaleChanged (void)
+{
+	return scr_scale.value != scale_set;
+}
+
+/*
+=============
+Draw_Block
+
+A w x h block of 8-bit source pixels (rows `stride` apart) at virtual
+(x, y), each pixel drawn as a draw_scale square. Pixels equal to
+`transparent` (0..255; -1: none) are skipped; `translation` (or NULL)
+recolours the rest. Clipped to the screen.
+=============
+*/
+void Draw_Block (int x, int y, byte *src, int w, int h, int stride,
+				 int transparent, byte *translation)
+{
+	int		s = draw_scale, u, v, k, rx0, ry, rx;
+	byte	*dest, c;
+
+	for (v = 0; v < h; v++, src += stride)
+	{
+		for (k = 0; k < s; k++)
+		{
+			ry = (y + v) * s + k;
+			if (ry < 0)
+				continue;
+			if (ry >= (int)vid.height)
+				return;
+			dest = vid.buffer + ry * vid.rowbytes;
+			rx0 = x * s;
+			for (u = 0; u < w; u++, rx0 += s)
+			{
+				c = src[u];
+				if (c == transparent)
+					continue;
+				if (translation)
+					c = translation[c];
+				for (rx = rx0; rx < rx0 + s; rx++)
+					if (rx >= 0 && rx < (int)vid.width)
+						dest[rx] = c;
+			}
+		}
+	}
+}
+
+/*
 ===============
 Draw_Init
 ===============
 */
 void Draw_Init (void)
 {
+	Cvar_RegisterVariable (&scr_scale);
 	int		i;
 
 	draw_chars = W_GetLumpName ("conchars");
@@ -134,93 +235,18 @@ smoothly scrolled off.
 */
 void Draw_Character (int x, int y, int num)
 {
-	byte			*dest;
-	byte			*source;
-	unsigned short	*pusdest;
-	int				drawline;	
-	int				row, col;
+	byte	*source;
+	int		row, col;
 
 	num &= 255;
-	
 	if (y <= -8)
 		return;			// totally off screen
-
-#ifdef PARANOID
-	if (y > vid.height - 8 || x < 0 || x > vid.width - 8)
-		Sys_Error ("Con_DrawCharacter: (%i, %i)", x, y);
-	if (num < 0 || num > 255)
-		Sys_Error ("Con_DrawCharacter: char %i", num);
-#endif
 
 	row = num>>4;
 	col = num&15;
 	source = draw_chars + (row<<10) + (col<<3);
-
-	if (y < 0)
-	{	// clipped
-		drawline = 8 + y;
-		source -= 128*y;
-		y = 0;
-	}
-	else
-		drawline = 8;
-
-
-	if (r_pixbytes == 1)
-	{
-		dest = vid.conbuffer + y*vid.conrowbytes + x;
-	
-		while (drawline--)
-		{
-			if (source[0])
-				dest[0] = source[0];
-			if (source[1])
-				dest[1] = source[1];
-			if (source[2])
-				dest[2] = source[2];
-			if (source[3])
-				dest[3] = source[3];
-			if (source[4])
-				dest[4] = source[4];
-			if (source[5])
-				dest[5] = source[5];
-			if (source[6])
-				dest[6] = source[6];
-			if (source[7])
-				dest[7] = source[7];
-			source += 128;
-			dest += vid.conrowbytes;
-		}
-	}
-	else
-	{
-	// FIXME: pre-expand to native format?
-		pusdest = (unsigned short *)
-				((byte *)vid.conbuffer + y*vid.conrowbytes + (x<<1));
-
-		while (drawline--)
-		{
-			if (source[0])
-				pusdest[0] = d_8to16table[source[0]];
-			if (source[1])
-				pusdest[1] = d_8to16table[source[1]];
-			if (source[2])
-				pusdest[2] = d_8to16table[source[2]];
-			if (source[3])
-				pusdest[3] = d_8to16table[source[3]];
-			if (source[4])
-				pusdest[4] = d_8to16table[source[4]];
-			if (source[5])
-				pusdest[5] = d_8to16table[source[5]];
-			if (source[6])
-				pusdest[6] = d_8to16table[source[6]];
-			if (source[7])
-				pusdest[7] = d_8to16table[source[7]];
-
-			source += 128;
-			pusdest += (vid.conrowbytes >> 1);
-		}
-	}
+	// (clipped at the top by Draw_Block: the console scrolls off)
+	Draw_Block (x, y, source, 8, 8, 128, 0, NULL);
 }
 
 /*
@@ -288,47 +314,7 @@ Draw_Pic
 */
 void Draw_Pic (int x, int y, qpic_t *pic)
 {
-	byte			*dest, *source;
-	unsigned short	*pusdest;
-	int				v, u;
-
-	if ((x < 0) ||
-		(x + pic->width > vid.width) ||
-		(y < 0) ||
-		(y + pic->height > vid.height))
-	{
-		Sys_Error ("Draw_Pic: bad coordinates");
-	}
-
-	source = pic->data;
-
-	if (r_pixbytes == 1)
-	{
-		dest = vid.buffer + y * vid.rowbytes + x;
-
-		for (v=0 ; v<pic->height ; v++)
-		{
-			Q_memcpy (dest, source, pic->width);
-			dest += vid.rowbytes;
-			source += pic->width;
-		}
-	}
-	else
-	{
-	// FIXME: pretranslate at load time?
-		pusdest = (unsigned short *)vid.buffer + y * (vid.rowbytes >> 1) + x;
-
-		for (v=0 ; v<pic->height ; v++)
-		{
-			for (u=0 ; u<pic->width ; u++)
-			{
-				pusdest[u] = d_8to16table[source[u]];
-			}
-
-			pusdest += vid.rowbytes >> 1;
-			source += pic->width;
-		}
-	}
+	Draw_Block (x, y, pic->data, pic->width, pic->height, pic->width, -1, NULL);
 }
 
 
@@ -339,83 +325,8 @@ Draw_TransPic
 */
 void Draw_TransPic (int x, int y, qpic_t *pic)
 {
-	byte	*dest, *source, tbyte;
-	unsigned short	*pusdest;
-	int				v, u;
-
-	if (x < 0 || (unsigned)(x + pic->width) > vid.width || y < 0 ||
-		 (unsigned)(y + pic->height) > vid.height)
-	{
-		Sys_Error ("Draw_TransPic: bad coordinates");
-	}
-		
-	source = pic->data;
-
-	if (r_pixbytes == 1)
-	{
-		dest = vid.buffer + y * vid.rowbytes + x;
-
-		if (pic->width & 7)
-		{	// general
-			for (v=0 ; v<pic->height ; v++)
-			{
-				for (u=0 ; u<pic->width ; u++)
-					if ( (tbyte=source[u]) != TRANSPARENT_COLOR)
-						dest[u] = tbyte;
-	
-				dest += vid.rowbytes;
-				source += pic->width;
-			}
-		}
-		else
-		{	// unwound
-			for (v=0 ; v<pic->height ; v++)
-			{
-				for (u=0 ; u<pic->width ; u+=8)
-				{
-					if ( (tbyte=source[u]) != TRANSPARENT_COLOR)
-						dest[u] = tbyte;
-					if ( (tbyte=source[u+1]) != TRANSPARENT_COLOR)
-						dest[u+1] = tbyte;
-					if ( (tbyte=source[u+2]) != TRANSPARENT_COLOR)
-						dest[u+2] = tbyte;
-					if ( (tbyte=source[u+3]) != TRANSPARENT_COLOR)
-						dest[u+3] = tbyte;
-					if ( (tbyte=source[u+4]) != TRANSPARENT_COLOR)
-						dest[u+4] = tbyte;
-					if ( (tbyte=source[u+5]) != TRANSPARENT_COLOR)
-						dest[u+5] = tbyte;
-					if ( (tbyte=source[u+6]) != TRANSPARENT_COLOR)
-						dest[u+6] = tbyte;
-					if ( (tbyte=source[u+7]) != TRANSPARENT_COLOR)
-						dest[u+7] = tbyte;
-				}
-				dest += vid.rowbytes;
-				source += pic->width;
-			}
-		}
-	}
-	else
-	{
-	// FIXME: pretranslate at load time?
-		pusdest = (unsigned short *)vid.buffer + y * (vid.rowbytes >> 1) + x;
-
-		for (v=0 ; v<pic->height ; v++)
-		{
-			for (u=0 ; u<pic->width ; u++)
-			{
-				tbyte = source[u];
-
-				if (tbyte != TRANSPARENT_COLOR)
-				{
-					pusdest[u] = d_8to16table[tbyte];
-				}
-			}
-
-			pusdest += vid.rowbytes >> 1;
-			source += pic->width;
-		}
-	}
+	Draw_Block (x, y, pic->data, pic->width, pic->height, pic->width,
+				TRANSPARENT_COLOR, NULL);
 }
 
 
@@ -426,83 +337,8 @@ Draw_TransPicTranslate
 */
 void Draw_TransPicTranslate (int x, int y, qpic_t *pic, byte *translation)
 {
-	byte	*dest, *source, tbyte;
-	unsigned short	*pusdest;
-	int				v, u;
-
-	if (x < 0 || (unsigned)(x + pic->width) > vid.width || y < 0 ||
-		 (unsigned)(y + pic->height) > vid.height)
-	{
-		Sys_Error ("Draw_TransPic: bad coordinates");
-	}
-		
-	source = pic->data;
-
-	if (r_pixbytes == 1)
-	{
-		dest = vid.buffer + y * vid.rowbytes + x;
-
-		if (pic->width & 7)
-		{	// general
-			for (v=0 ; v<pic->height ; v++)
-			{
-				for (u=0 ; u<pic->width ; u++)
-					if ( (tbyte=source[u]) != TRANSPARENT_COLOR)
-						dest[u] = translation[tbyte];
-
-				dest += vid.rowbytes;
-				source += pic->width;
-			}
-		}
-		else
-		{	// unwound
-			for (v=0 ; v<pic->height ; v++)
-			{
-				for (u=0 ; u<pic->width ; u+=8)
-				{
-					if ( (tbyte=source[u]) != TRANSPARENT_COLOR)
-						dest[u] = translation[tbyte];
-					if ( (tbyte=source[u+1]) != TRANSPARENT_COLOR)
-						dest[u+1] = translation[tbyte];
-					if ( (tbyte=source[u+2]) != TRANSPARENT_COLOR)
-						dest[u+2] = translation[tbyte];
-					if ( (tbyte=source[u+3]) != TRANSPARENT_COLOR)
-						dest[u+3] = translation[tbyte];
-					if ( (tbyte=source[u+4]) != TRANSPARENT_COLOR)
-						dest[u+4] = translation[tbyte];
-					if ( (tbyte=source[u+5]) != TRANSPARENT_COLOR)
-						dest[u+5] = translation[tbyte];
-					if ( (tbyte=source[u+6]) != TRANSPARENT_COLOR)
-						dest[u+6] = translation[tbyte];
-					if ( (tbyte=source[u+7]) != TRANSPARENT_COLOR)
-						dest[u+7] = translation[tbyte];
-				}
-				dest += vid.rowbytes;
-				source += pic->width;
-			}
-		}
-	}
-	else
-	{
-	// FIXME: pretranslate at load time?
-		pusdest = (unsigned short *)vid.buffer + y * (vid.rowbytes >> 1) + x;
-
-		for (v=0 ; v<pic->height ; v++)
-		{
-			for (u=0 ; u<pic->width ; u++)
-			{
-				tbyte = source[u];
-
-				if (tbyte != TRANSPARENT_COLOR)
-				{
-					pusdest[u] = d_8to16table[tbyte];
-				}
-			}
-
-			pusdest += vid.rowbytes >> 1;
-			source += pic->width;
-		}
-	}
+	Draw_Block (x, y, pic->data, pic->width, pic->height, pic->width,
+				TRANSPARENT_COLOR, translation);
 }
 
 
@@ -538,6 +374,10 @@ Draw_ConsoleBackground
 */
 void Draw_ConsoleBackground (int lines)
 {
+	// RQUAKE: "lines" is in 2D (virtual) rows; the picture is drawn at the
+	// screen's own resolution, from the top down to lines * draw_scale
+	int		conwidth = vid.width, conheight = vid.height;
+
 	int				x, y, v;
 	byte			*src, *dest;
 	unsigned short	*pusdest;
@@ -566,21 +406,22 @@ void Draw_ConsoleBackground (int lines)
 		Draw_CharToConback (ver[x], dest+(x<<3));
 	
 // draw the pic
+	lines = lines >= (int)vid.conheight ? conheight : lines * draw_scale;
 	if (r_pixbytes == 1)
 	{
 		dest = vid.conbuffer;
 
 		for (y=0 ; y<lines ; y++, dest += vid.conrowbytes)
 		{
-			v = (vid.conheight - lines + y)*200/vid.conheight;
+			v = (conheight - lines + y)*200/conheight;
 			src = conback->data + v*320;
-			if (vid.conwidth == 320)
-				memcpy (dest, src, vid.conwidth);
+			if (conwidth == 320)
+				memcpy (dest, src, conwidth);
 			else
 			{
 				f = 0;
-				fstep = 320*0x10000/vid.conwidth;
-				for (x=0 ; x<vid.conwidth ; x+=4)
+				fstep = 320*0x10000/conwidth;
+				for (x=0 ; x<conwidth ; x+=4)
 				{
 					dest[x] = src[f>>16];
 					f += fstep;
@@ -602,11 +443,11 @@ void Draw_ConsoleBackground (int lines)
 		{
 		// FIXME: pre-expand to native format?
 		// FIXME: does the endian switching go away in production?
-			v = (vid.conheight - lines + y)*200/vid.conheight;
+			v = (conheight - lines + y)*200/conheight;
 			src = conback->data + v*320;
 			f = 0;
-			fstep = 320*0x10000/vid.conwidth;
-			for (x=0 ; x<vid.conwidth ; x+=4)
+			fstep = 320*0x10000/conwidth;
+			for (x=0 ; x<conwidth ; x+=4)
 			{
 				pusdest[x] = d_8to16table[src[f>>16]];
 				f += fstep;
@@ -737,7 +578,7 @@ This repeats a 64*64 tile graphic to fill the screen around a sized down
 refresh window.
 =============
 */
-void Draw_TileClear (int x, int y, int w, int h)
+static void Draw_TileClearReal (int x, int y, int w, int h)
 {
 	int				width, height, tileoffsetx, tileoffsety;
 	byte			*psrc;
@@ -811,27 +652,20 @@ Fills a box of pixels with a single color
 */
 void Draw_Fill (int x, int y, int w, int h, int c)
 {
-	byte			*dest;
-	unsigned short	*pusdest;
-	unsigned		uc;
-	int				u, v;
+	int		x0, y0, x1, y1, v;
 
-	if (r_pixbytes == 1)
-	{
-		dest = vid.buffer + y*vid.rowbytes + x;
-		for (v=0 ; v<h ; v++, dest += vid.rowbytes)
-			for (u=0 ; u<w ; u++)
-				dest[u] = c;
-	}
-	else
-	{
-		uc = d_8to16table[c];
-
-		pusdest = (unsigned short *)vid.buffer + y * (vid.rowbytes >> 1) + x;
-		for (v=0 ; v<h ; v++, pusdest += (vid.rowbytes >> 1))
-			for (u=0 ; u<w ; u++)
-				pusdest[u] = uc;
-	}
+	// (virtual coordinates; clipped to the screen)
+	x0 = x * draw_scale;
+	y0 = y * draw_scale;
+	x1 = (x + w) * draw_scale;
+	y1 = (y + h) * draw_scale;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > (int)vid.width) x1 = vid.width;
+	if (y1 > (int)vid.height) y1 = vid.height;
+	for (v = y0; v < y1; v++)
+		if (x1 > x0)
+			memset (vid.buffer + v * vid.rowbytes + x0, c, x1 - x0);
 }
 //=============================================================================
 
@@ -900,3 +734,29 @@ void Draw_EndDisc (void)
 	D_EndDirectRect (vid.width - 24, 0, 24, 24);
 }
 
+
+/*
+=============
+Draw_TileClear
+
+RQUAKE: in virtual (2D) coordinates. A rect reaching the canvas's right or
+bottom edge reaches the screen's (the canvas is the screen divided by the
+scale, rounded down: 1024/3 leaves a column).
+=============
+*/
+void Draw_TileClear (int x, int y, int w, int h)
+{
+	int		x0 = x * draw_scale, y0 = y * draw_scale;
+	int		x1 = (x + w) * draw_scale, y1 = (y + h) * draw_scale;
+
+	if (x + w >= (int)vid.conwidth)
+		x1 = vid.width;
+	if (y + h >= (int)vid.conheight)
+		y1 = vid.height;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > (int)vid.width) x1 = vid.width;
+	if (y1 > (int)vid.height) y1 = vid.height;
+	if (x1 > x0 && y1 > y0)
+		Draw_TileClearReal (x0, y0, x1 - x0, y1 - y0);
+}

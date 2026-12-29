@@ -12,6 +12,11 @@
 #   make -f Makefile.rquake VIDEO=ppm   host build that renders to PPM
 #                                       files and records sound to a WAV,
 #                                       for testing on a PC
+#   make -f Makefile.rquake VIDEO=web   the browser build (Emscripten: emcc
+#                                       on the PATH): build-web/rquake.mjs +
+#                                       rquake.wasm, an ES module the page
+#                                       imports (web/: a test page and the
+#                                       package script)
 #
 # Also builds rquake-cd (src/cd), which unpacks the game from the user's
 # Quake CD image.
@@ -28,6 +33,9 @@ CD_DIR		?= ../src/cd
 VIDEO		?= drm
 ifeq ($(VIDEO),drm)
 AUDIO		?= alsa
+else ifeq ($(VIDEO),web)
+AUDIO		:= web
+CC		:= emcc
 else
 AUDIO		?= wav
 endif
@@ -69,21 +77,65 @@ endif
 QUAKE = cl_demo cl_input cl_main cl_parse cl_tent chase cmd common console \
 	crc cvar draw d_edge d_fill d_init d_modech d_part d_polyse d_scan \
 	d_sky d_sprite d_surf d_vars d_zpoint host host_cmd keys menu \
-	mathlib model net_dgrm net_loop net_main net_vcr net_udp net_bsd \
+	mathlib model net_loop net_main net_vcr \
 	nonintel pr_cmds pr_edict pr_exec r_aclip r_alias r_bsp r_light \
 	r_draw r_efrag r_edge r_misc r_main r_sky r_sprite r_surf r_part \
 	r_vars screen sbar sv_main sv_phys sv_move sv_user zone view wad \
 	world snd_dma snd_mem snd_mix \
-	sys_rquake vid_rquake snd_rquake cd_rquake
-PLATFORM = scale video_$(VIDEO) present_queue input_evdev mixer \
+	sys_rquake vid_rquake snd_rquake
+ifeq ($(VIDEO),web)
+# The browser: no network play (net_none: the local game only), the CD
+# music streamed from the disc image on the server (cd_web.c), the page's
+# keyboard and mouse, no scaler (the shader scales), no threads.
+QUAKE += net_none cd_web
+PLATFORM = video_web input_web mixer audio_web stats
+CD =
+else
+QUAKE += net_dgrm net_udp net_bsd cd_rquake
+# (INPUT=script: keys from RQUAKE_FAKE_KEYS, for tests: input_script.c)
+INPUT ?= evdev
+PLATFORM = scale video_$(VIDEO) present_queue input_$(INPUT) motion mixer \
 	audio_$(AUDIO) stats
 CD = disc lha
+endif
 
 OBJS	:= $(QUAKE:%=$(O)/%.o) $(PLATFORM:%=$(O)/platform_%.o) \
 	   $(CD:%=$(O)/disc_%.o)
 CDOBJS	:= $(O)/disc_rquake-cd.o $(O)/disc_disc.o $(O)/disc_lha.o
 
+ifeq ($(VIDEO),web)
+# -O3 for the engine; the Linux key codes (KEY_*) the page's keys become:
+# the build machine's own kernel header, as on the Pi (Emscripten has
+# none). No threads (SharedArrayBuffer needs headers a plain host can't
+# give). The page starts main once the game's files are in the file
+# system; main sets the frame callback (emscripten_set_main_loop) and
+# returns. 192 MB to start: the 64 MB hunk, the paks (52 MB) in the file
+# system and the rest, without growing in play.
+# (-fno-aggressive-loop-optimizations is GCC's; the loops it guards
+# against are fixed in the source)
+override CFLAGS	:= $(filter-out -O2 -g -fno-aggressive-loop-optimizations,$(CFLAGS)) \
+		   -O3 -I$(O)/inc -Wno-unknown-warning-option
+LIBS		:= -lm -O3 -sMODULARIZE=1 -sEXPORT_ES6=1 \
+		   -sEXPORT_NAME=createRquake -sENVIRONMENT=web \
+		   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=192MB \
+		   -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1 \
+		   -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,ccall \
+		   -sSTACK_SIZE=2MB --post-js ../web/rquake-web.js
+WEB_HEADERS	:= $(O)/inc/linux/input-event-codes.h
+
+all: $(O)/rquake.mjs
+
+$(O)/rquake.mjs: $(OBJS) ../web/rquake-web.js
+	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@ $(LIBS)
+
+$(O)/inc/linux/input-event-codes.h: /usr/include/linux/input-event-codes.h
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(O)/vid_rquake.o: $(WEB_HEADERS)
+else
 all: $(O)/rquake $(O)/rquake-cd
+endif
 
 $(O)/rquake: $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@ $(LIBS)
