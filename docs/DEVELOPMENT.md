@@ -131,6 +131,15 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
     cores the same; 38 maps and 3 demos at 1920x1200 under ASan, a demo
     and a map under TSan, clean. `src/tests/fakedrm.c` is a pretend
     display for the chip: how to use it is in the file.
+* **Smooth sky** (`r_smoothsky`, `d_sky.c`). id's layer behind moves 8
+  texels a second, in every frame. The clouds in front are carried along
+  with it, and another 8 a second come from pasting them onto it anew
+  (`R_MakeSky`), a whole texel each time: 8 jumps a second. Now each pixel
+  looks both layers up, the clouds with the fraction `R_MakeSky` rounds
+  off. Checked: whenever that fraction is 0, 8 times a second, the two
+  pictures are the same to the pixel, for 8.8 minutes on two skies (a
+  round of the sky takes 8.5); off is the old picture. On a PC, at
+  1920x1200 with sky over most of it, 0.4 ms a frame more on four cores.
 * **LAN play is id's own** (`net_dgrm.c` over `net_udp.c`, protocol 15,
   UDP 26000; not DOOM's lockstep and lobby: Quake has a server, a browser
   and joining in mid-game). What it needed:

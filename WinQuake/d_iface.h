@@ -219,6 +219,11 @@ void R_GenTile (msurface_t *psurf, void *pdest);
 extern float	skyspeed, skyspeed2;
 extern float	skytime;
 
+// RQUAKE: (r_sky.c)
+extern byte			r_frontsky[SKYSIZE*SKYSIZE];
+extern fixed16_t	r_frontshift;
+extern qboolean		r_skyissmooth;
+
 extern int		c_surf;
 extern vrect_t	scr_vrect;
 

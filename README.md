@@ -107,6 +107,10 @@ sides**, and as much above and below as 4:3 (`fov` means what it does in
 lights id's textures in 16 million colours, without the bands that 256
 colours have on dark walls. "Classic (256)" is id's own picture.
 
+**Smooth Sky** (Options, or `r_smoothsky 1` / `0`): the clouds in front
+move in every frame, at id's own speed. Off, they move as id drew them, in
+small jumps 8 times a second.
+
 Menus, the status bar, the console, messages and the end-of-level screens
 are drawn at a whole-number scale on top, centred: 2x at 640x480 and
 800x600, 4x at 1280x960 (automatic), and in widescreen and above 1280x960

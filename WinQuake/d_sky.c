@@ -71,6 +71,9 @@ void D_DrawSkyScans8 (espan_t *pspan)
 	fixed16_t		s, t, snext, tnext, sstep, tstep;
 	int				spancountminus1;
 	const byte		*skysource = r_skysource;
+	const byte		*back = r_skysource + SKYSIZE, *front = r_frontsky;
+	const fixed16_t	ahead = r_frontshift;
+	byte			cloud;
 
 	sstep = 0;	// keep compiler happy
 	tstep = 0;	// ditto
@@ -122,7 +125,19 @@ void D_DrawSkyScans8 (espan_t *pspan)
 				}
 			}
 
-			do
+			// RQUAKE: both layers where they are at this moment (r_smoothsky)
+			if (r_skyissmooth)
+				do
+				{
+					cloud = front[(((t + ahead) & R_SKY_TMASK) >> (16 - SKYSHIFT)) +
+							(((s + ahead) & R_SKY_SMASK) >> 16)];
+					if (!cloud)
+						cloud = back[((t & R_SKY_TMASK) >> 8) + ((s & R_SKY_SMASK) >> 16)];
+					*pdest++ = DOT_UNLIT (cloud);
+					s += sstep;
+					t += tstep;
+				} while (--spancount > 0);
+			else do
 			{
 				*pdest++ = DOT_UNLIT (skysource[((t & R_SKY_TMASK) >> 8) +
 						((s & R_SKY_SMASK) >> 16)]);

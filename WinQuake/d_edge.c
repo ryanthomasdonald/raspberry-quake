@@ -195,7 +195,7 @@ void D_DrawSurfaces (void)
 
 			if (s->flags & SURF_DRAWSKY)
 			{
-				if (!r_skymade)
+				if (!r_skymade && !r_skyissmooth)
 				{
 					R_MakeSky ();
 				}
