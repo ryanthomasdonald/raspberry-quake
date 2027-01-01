@@ -5,8 +5,8 @@
   </picture>
 </h1>
 
-A single-purpose firmware image that turns a **Raspberry Pi 4** into a
-Quake machine. There is no desktop, no package manager and no
+A single-purpose firmware image that turns a **Raspberry Pi 4 or Pi 5**
+into a Quake machine. There is no desktop, no package manager and no
 general-purpose OS: the Pi boots a minimal [Buildroot](https://buildroot.org)
 Linux system whose only job is to run Quake fullscreen on the attached
 display, from **your own Quake CD**.
@@ -19,23 +19,27 @@ image. It shares its hardware layer (`src/platform`) and its Buildroot
 foundations with its sibling project,
 [Raspberry DOOM](https://github.com/ryanthomasdonald/raspberry-doom).
 
-> **Status: playable on a Pi 4.** Verified on hardware: video, sound
-> effects and CD music on the jack, keyboard and mouse, and every video
-> mode. The Pi 4 holds 60 FPS at **800x600**, the default, shown as an
-> exact 2x (1600x1200) on a 1920x1200 screen. The stats overlay is on
-> while performance testing goes on.
+> **Status: playable on a Pi 4 and a Pi 5.** The newest version, with
+> widescreen, 32-bit colour and drawing on all cores, is tested on a
+> **Pi 5**. On a **Pi 4**, video, sound effects and CD music on the jack,
+> keyboard and mouse are verified, and v0.1.0 held 60 FPS at **800x600**,
+> the default, shown as an exact 2x (1600x1200) on a 1920x1200 screen; the
+> newest version hasn't been tried on one yet. Nor has multiplayer between
+> two Pis. The stats overlay is on while performance testing goes on.
 
 ## Quick start
 
-You need a Raspberry Pi 4, a microSD card (4 GB or more), an HDMI
-monitor, a USB keyboard and mouse, headphones or speakers for the 3.5 mm
-jack, and **a BIN/CUE image of the Quake CD** (the game and its music
+You need a Raspberry Pi 4 or Pi 5, a microSD card (4 GB or more), an HDMI
+monitor, a USB keyboard and mouse, headphones or speakers for the Pi 4's
+3.5 mm jack (the Pi 5 has none: the monitor's, or a USB sound card), and
+**a BIN/CUE image of the Quake CD** (the game and its music
 tracks: the original id Software CD, v1.06, is what this is built
 around).
 
 1. **Build** the SD card image (see [Building](#building-the-sd-card-image)):
    `scripts/build.sh`, then write `output-pi4/images/sdcard.img` to the
-   card with Raspberry Pi Imager ("Use custom") or `dd`.
+   card with Raspberry Pi Imager ("Use custom") or `dd`. For a Pi 5:
+   `RQUAKE_BOARD=pi5 scripts/build.sh` and `output-pi5/images/sdcard.img`.
 2. **Add your CD**: put the card in your PC, open the `RQUAKEBOOT` drive
    and copy your disc image into its `CD` folder: the `.cue` file and the
    `.bin` file(s) it names.
@@ -72,7 +76,7 @@ paks come out byte for byte identical to the reference copies.
 
 | Part    | |
 |---------|-|
-| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image; not yet tested on one, but Quake runs on a Pi 5 in the [Pi game hub](https://github.com/ryanthomasdonald/pi-5-pc)) |
+| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image) |
 | Display | **Any HDMI monitor** (the main target: 1920x1200) |
 | Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card (the Pi 5 has no jack: USB if there is one, else HDMI) |
 | Input   | USB keyboard + USB mouse |

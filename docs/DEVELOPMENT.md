@@ -9,6 +9,10 @@ music on the jack, keyboard and mouse, every video mode 1:1. 800x600
 held 60 FPS through E1M1 on Hard (RENDER about 8.5 ms, 35 C at
 1500 MHz), so it is the default, at an exact 2x (`RQUAKE_FIT=aspect`).
 Defaults since then: WASD, always run, `freelook 1`, mouse speed 4.
+The mouse fix (`motion.c`) is verified on a Pi 4 too.
+
+**Also playable on a Pi 5 (tested by the user, 41636fd = main at
+5a71d46)**, with the HD renderer. That renderer hasn't run on a Pi 4 yet.
 
 First boot found two bugs (fixed): the launcher didn't load the jack's
 driver (snd-bcm2835: Raspberry DOOM's launcher does), and Quake crashed
@@ -222,7 +226,7 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   now: look at that spot again on a Pi 4 (slow-frames.txt says).
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
-* The Pi 5 image on a Pi 5 (`RQUAKE_BOARD=pi5`; from Raspberry DOOM's,
-  where it's verified; here it has only been built).
+* The HD renderer on a Pi 4: does it hold 60 FPS at 800x600, and which
+  larger sizes does it manage (slow-frames.txt)?
 * LAN play on two Pis (only tested on virtual networks so far).
 * A boot menu, as Raspberry DOOM's loader (games, mods, settings).
