@@ -19,8 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // d_iface.h: interface header file for rasterization driver modules
 
-#define WARP_WIDTH		320
-#define WARP_HEIGHT		200
+// RQUAKE: what is seen from under water is drawn in this size at most, and
+// enlarged with its waves (it was 320x200)
+#define WARP_WIDTH		960
+#define WARP_HEIGHT		600
 
 #define MAX_LBM_HEIGHT	480
 
@@ -129,7 +131,7 @@ extern float	r_aliasuvscale;		// scale-up factor for screen u and v
 extern int		r_pixbytes;
 extern qboolean	r_dowarp;
 
-extern affinetridesc_t	r_affinetridesc;
+extern PER_CORE affinetridesc_t	r_affinetridesc;
 extern spritedesc_t		r_spritedesc;
 extern zpointdesc_t		r_zpointdesc;
 extern polydesc_t		r_polydesc;
@@ -166,11 +168,6 @@ void D_FillRect (vrect_t *vrect, int color);
 void D_DrawRect (void);
 void D_UpdateRects (vrect_t *prect);
 
-// currently for internal use only, and should be a do-nothing function in
-// hardware drivers
-// FIXME: this should go away
-void D_PolysetUpdateTables (void);
-
 // these are currently for internal use only, and should not be used by drivers
 extern int				r_skydirect;
 extern byte				*r_skysource;
@@ -182,7 +179,7 @@ extern byte				*r_skysource;
 // !!! must be kept the same as in quakeasm.h !!!
 #define TRANSPARENT_COLOR	0xFF
 
-extern void *acolormap;	// FIXME: should go away
+extern PER_CORE byte *acolormap;	// RQUAKE: what each colour of the skin becomes
 
 //=======================================================================//
 
@@ -190,7 +187,7 @@ extern void *acolormap;	// FIXME: should go away
 
 typedef struct
 {
-	pixel_t		*surfdat;	// destination for generated surface
+	dot_t		*surfdat;	// destination for generated surface
 	int			rowbytes;	// destination logical width in bytes
 	msurface_t	*surf;		// description for surface to generate
 	fixed8_t	lightadj[MAXLIGHTMAPS];
@@ -201,7 +198,7 @@ typedef struct
 	int			surfheight;	// in mipmapped texels
 } drawsurf_t;
 
-extern drawsurf_t	r_drawsurf;
+extern PER_CORE drawsurf_t	r_drawsurf;
 
 void R_DrawSurface (void);
 void R_GenTile (msurface_t *psurf, void *pdest);
@@ -222,8 +219,13 @@ void R_GenTile (msurface_t *psurf, void *pdest);
 extern float	skyspeed, skyspeed2;
 extern float	skytime;
 
+// RQUAKE: (r_sky.c)
+extern byte			r_frontsky[SKYSIZE*SKYSIZE];
+extern fixed16_t	r_frontshift;
+extern qboolean		r_skyissmooth;
+
 extern int		c_surf;
 extern vrect_t	scr_vrect;
 
-extern byte		*r_warpbuffer;
+extern dot_t		*r_warpbuffer;
 

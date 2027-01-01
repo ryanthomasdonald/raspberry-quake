@@ -24,7 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 int	d_vrectx, d_vrecty, d_vrectright_particle, d_vrectbottom_particle;
 
-int	d_y_aspect_shift, d_pix_min, d_pix_max, d_pix_shift;
+int	d_y_aspect_shift, d_pix_min, d_pix_max, d_pix_scale;
 
 int		d_scantable[MAXHEIGHT];
 short	*zspantable[MAXHEIGHT]; 
@@ -72,12 +72,16 @@ void D_ViewChanged (void)
 	d_zrowbytes = vid.width * 2;
 	d_zwidth = vid.width;
 
-	d_pix_min = r_refdef.vrect.width / 320;
+	// RQUAKE: how much larger particles are than on 320x200 (256: as large). It was a
+	// shift by width / 320: right for 1 and 2 times 320, but 6 times made them 32 times as
+	// large. And of a wide screen the sides don't count (xscale is 160 on 320x200)
+	d_pix_scale = (int)(xscale * (256.0 / 160.0) + 0.5);
+
+	d_pix_min = d_pix_scale >> 8;
 	if (d_pix_min < 1)
 		d_pix_min = 1;
 
-	d_pix_max = (int)((float)r_refdef.vrect.width / (320.0 / 4.0) + 0.5);
-	d_pix_shift = 8 - (int)((float)r_refdef.vrect.width / 320.0 + 0.5);
+	d_pix_max = (4 * d_pix_scale + 128) >> 8;
 	if (d_pix_max < 1)
 		d_pix_max = 1;
 

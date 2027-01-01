@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "r_local.h"
+#include "d_local.h"
+#include "slow_rquake.h"
 
 #if 0
 // FIXME
@@ -663,7 +665,8 @@ Each surface has a linked list of its visible spans
 void R_ScanEdges (void)
 {
 	int		iv, bottom;
-	byte	basespans[MAXSPANS*sizeof(espan_t)+CACHE_SIZE];
+	// RQUAKE: for a whole HD screen (it was drawn after every 3000)
+	static byte	basespans[MAXSPANS*sizeof(espan_t)+CACHE_SIZE];
 	espan_t	*basespan_p;
 	surf_t	*s;
 
@@ -735,6 +738,7 @@ void R_ScanEdges (void)
 			else
 			{
 				D_DrawSurfaces ();
+				R_FinishDrawing ();
 			}
 
 		// clear the surface span pointers
@@ -768,7 +772,11 @@ void R_ScanEdges (void)
 	if (r_drawculledpolys)
 		R_DrawCulledPolys ();
 	else
+	{
 		D_DrawSurfaces ();
+		Slow_Enter (SLOW_DRAWING);
+		R_StartDrawing ();	// (the other cores, while this one goes on)
+	}
 }
 
 

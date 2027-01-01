@@ -22,20 +22,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "r_local.h"
 
-drawsurf_t	r_drawsurf;
+PER_CORE drawsurf_t	r_drawsurf;
 
-int				lightleft, sourcesstep, blocksize, sourcetstep;
-int				lightdelta, lightdeltastep;
-int				lightright, lightleftstep, lightrightstep, blockdivshift;
-unsigned		blockdivmask;
-void			*prowdestbase;
-unsigned char	*pbasesource;
-int				surfrowbytes;	// used by ASM files
-unsigned		*r_lightptr;
-int				r_stepback;
-int				r_lightwidth;
-int				r_numhblocks, r_numvblocks;
-unsigned char	*r_source, *r_sourcemax;
+PER_CORE int				lightleft, sourcesstep, blocksize, sourcetstep;
+PER_CORE int				lightdelta, lightdeltastep;
+PER_CORE int				lightright, lightleftstep, lightrightstep, blockdivshift;
+PER_CORE unsigned		blockdivmask;
+PER_CORE void			*prowdestbase;
+PER_CORE unsigned char	*pbasesource;
+PER_CORE int				surfrowbytes;	// used by ASM files
+PER_CORE unsigned		*r_lightptr;
+PER_CORE int				r_stepback;
+PER_CORE int				r_lightwidth;
+PER_CORE int				r_numhblocks, r_numvblocks;
+PER_CORE unsigned char	*r_source, *r_sourcemax;
 
 void R_DrawSurfaceBlock8_mip0 (void);
 void R_DrawSurfaceBlock8_mip1 (void);
@@ -51,7 +51,7 @@ static void	(*surfmiptable[4])(void) = {
 
 
 
-unsigned		blocklights[18*18];
+PER_CORE unsigned		blocklights[18*18];
 
 /*
 ===============
@@ -252,7 +252,7 @@ void R_DrawSurface (void)
 	int				u;
 	int				soffset, basetoffset, texwidth;
 	int				horzblockstep;
-	unsigned char	*pcolumndest;
+	dot_t			*pcolumndest;
 	void			(*pblockdrawer)(void);
 	texture_t		*mt;
 
@@ -291,7 +291,7 @@ void R_DrawSurface (void)
 	{
 		pblockdrawer = R_DrawSurfaceBlock16;
 	// TODO: only needs to be set when there is a display settings change
-		horzblockstep = blocksize << 1;
+		horzblockstep = blocksize;
 	}
 
 	smax = mt->width >> r_drawsurf.surfmip;
@@ -337,51 +337,88 @@ void R_DrawSurface (void)
 
 /*
 ================
+R_LightBlock8
+
+RQUAKE: the four below were the same but for the size, and are made from this one. In
+local variables is what doesn't change (see D_DrawSpans8).
+
+The light isn't looked up in id's table any more: it goes with the colour (dot_t), eight
+texels at a time
+================
+*/
+typedef unsigned short	ushort8_t __attribute__ ((vector_size (16)));
+typedef unsigned char	byte8_t __attribute__ ((vector_size (8)));
+
+static inline __attribute__ ((always_inline)) void R_LightBlock8 (const int size, const int shift)
+{
+	int					v, i, b, lightstep, light;
+	unsigned			left, right, leftstep, rightstep;
+	unsigned char		*psource = pbasesource;
+	dot_t				*prowdest = prowdestbase;
+	const unsigned		*lightptr = r_lightptr;
+	const int			sourcestep = sourcetstep, rowbytes = surfrowbytes, numv = r_numvblocks;
+	const int			lightwidth = r_lightwidth, stepback = r_stepback;
+	unsigned char		*const sourcemax = r_sourcemax;
+
+	for (v=0 ; v<numv ; v++)
+	{
+		left = lightptr[0];
+		right = lightptr[1];
+		lightptr += lightwidth;
+		leftstep = (int)(lightptr[0] - left) >> shift;
+		rightstep = (int)(lightptr[1] - right) >> shift;
+
+		for (i=0 ; i<size ; i++)
+		{
+			lightstep = (int)(left - right) >> shift;
+			light = right;
+
+			if (size >= 8)
+			{
+				const ushort8_t	one = (ushort8_t){ 7, 6, 5, 4, 3, 2, 1, 0 } * (unsigned short)lightstep;
+
+				for (b=size-8; b>=0; b-=8)
+				{
+					ushort8_t	lights = one + (unsigned short)light, dark;
+					byte8_t		texels;
+
+					// (254 at most: 255 has another meaning. Both are black)
+					dark = (ushort8_t)(lights > DOT_MAXLIGHT);
+					lights = (lights & ~dark) | (dark & DOT_MAXLIGHT);
+					memcpy (&texels, psource + b, sizeof(texels));
+					lights = __builtin_convertvector (texels, ushort8_t) << 8 | lights >> 6;
+					memcpy (prowdest + b, &lights, sizeof(lights));
+					light += lightstep * 8;
+				}
+			}
+			else
+				for (b=size-1; b>=0; b--)
+				{
+					prowdest[b] = DOT_LIT (psource[b], light > DOT_MAXLIGHT ? DOT_MAXLIGHT : light);
+					light += lightstep;
+				}
+
+			psource += sourcestep;
+			right += rightstep;
+			left += leftstep;
+			prowdest += rowbytes;
+		}
+
+		if (psource >= sourcemax)
+			psource -= stepback;
+	}
+	r_lightptr = (unsigned *)lightptr;
+}
+
+
+/*
+================
 R_DrawSurfaceBlock8_mip0
 ================
 */
 void R_DrawSurfaceBlock8_mip0 (void)
 {
-	int				v, i, b, lightstep, lighttemp, light;
-	unsigned char	pix, *psource, *prowdest;
-
-	psource = pbasesource;
-	prowdest = prowdestbase;
-
-	for (v=0 ; v<r_numvblocks ; v++)
-	{
-	// FIXME: make these locals?
-	// FIXME: use delta rather than both right and left, like ASM?
-		lightleft = r_lightptr[0];
-		lightright = r_lightptr[1];
-		r_lightptr += r_lightwidth;
-		lightleftstep = (r_lightptr[0] - lightleft) >> 4;
-		lightrightstep = (r_lightptr[1] - lightright) >> 4;
-
-		for (i=0 ; i<16 ; i++)
-		{
-			lighttemp = lightleft - lightright;
-			lightstep = lighttemp >> 4;
-
-			light = lightright;
-
-			for (b=15; b>=0; b--)
-			{
-				pix = psource[b];
-				prowdest[b] = ((unsigned char *)vid.colormap)
-						[(light & 0xFF00) + pix];
-				light += lightstep;
-			}
-	
-			psource += sourcetstep;
-			lightright += lightrightstep;
-			lightleft += lightleftstep;
-			prowdest += surfrowbytes;
-		}
-
-		if (psource >= r_sourcemax)
-			psource -= r_stepback;
-	}
+	R_LightBlock8 (16, 4);
 }
 
 
@@ -392,46 +429,7 @@ R_DrawSurfaceBlock8_mip1
 */
 void R_DrawSurfaceBlock8_mip1 (void)
 {
-	int				v, i, b, lightstep, lighttemp, light;
-	unsigned char	pix, *psource, *prowdest;
-
-	psource = pbasesource;
-	prowdest = prowdestbase;
-
-	for (v=0 ; v<r_numvblocks ; v++)
-	{
-	// FIXME: make these locals?
-	// FIXME: use delta rather than both right and left, like ASM?
-		lightleft = r_lightptr[0];
-		lightright = r_lightptr[1];
-		r_lightptr += r_lightwidth;
-		lightleftstep = (r_lightptr[0] - lightleft) >> 3;
-		lightrightstep = (r_lightptr[1] - lightright) >> 3;
-
-		for (i=0 ; i<8 ; i++)
-		{
-			lighttemp = lightleft - lightright;
-			lightstep = lighttemp >> 3;
-
-			light = lightright;
-
-			for (b=7; b>=0; b--)
-			{
-				pix = psource[b];
-				prowdest[b] = ((unsigned char *)vid.colormap)
-						[(light & 0xFF00) + pix];
-				light += lightstep;
-			}
-	
-			psource += sourcetstep;
-			lightright += lightrightstep;
-			lightleft += lightleftstep;
-			prowdest += surfrowbytes;
-		}
-
-		if (psource >= r_sourcemax)
-			psource -= r_stepback;
-	}
+	R_LightBlock8 (8, 3);
 }
 
 
@@ -442,46 +440,7 @@ R_DrawSurfaceBlock8_mip2
 */
 void R_DrawSurfaceBlock8_mip2 (void)
 {
-	int				v, i, b, lightstep, lighttemp, light;
-	unsigned char	pix, *psource, *prowdest;
-
-	psource = pbasesource;
-	prowdest = prowdestbase;
-
-	for (v=0 ; v<r_numvblocks ; v++)
-	{
-	// FIXME: make these locals?
-	// FIXME: use delta rather than both right and left, like ASM?
-		lightleft = r_lightptr[0];
-		lightright = r_lightptr[1];
-		r_lightptr += r_lightwidth;
-		lightleftstep = (r_lightptr[0] - lightleft) >> 2;
-		lightrightstep = (r_lightptr[1] - lightright) >> 2;
-
-		for (i=0 ; i<4 ; i++)
-		{
-			lighttemp = lightleft - lightright;
-			lightstep = lighttemp >> 2;
-
-			light = lightright;
-
-			for (b=3; b>=0; b--)
-			{
-				pix = psource[b];
-				prowdest[b] = ((unsigned char *)vid.colormap)
-						[(light & 0xFF00) + pix];
-				light += lightstep;
-			}
-	
-			psource += sourcetstep;
-			lightright += lightrightstep;
-			lightleft += lightleftstep;
-			prowdest += surfrowbytes;
-		}
-
-		if (psource >= r_sourcemax)
-			psource -= r_stepback;
-	}
+	R_LightBlock8 (4, 2);
 }
 
 
@@ -492,46 +451,7 @@ R_DrawSurfaceBlock8_mip3
 */
 void R_DrawSurfaceBlock8_mip3 (void)
 {
-	int				v, i, b, lightstep, lighttemp, light;
-	unsigned char	pix, *psource, *prowdest;
-
-	psource = pbasesource;
-	prowdest = prowdestbase;
-
-	for (v=0 ; v<r_numvblocks ; v++)
-	{
-	// FIXME: make these locals?
-	// FIXME: use delta rather than both right and left, like ASM?
-		lightleft = r_lightptr[0];
-		lightright = r_lightptr[1];
-		r_lightptr += r_lightwidth;
-		lightleftstep = (r_lightptr[0] - lightleft) >> 1;
-		lightrightstep = (r_lightptr[1] - lightright) >> 1;
-
-		for (i=0 ; i<2 ; i++)
-		{
-			lighttemp = lightleft - lightright;
-			lightstep = lighttemp >> 1;
-
-			light = lightright;
-
-			for (b=1; b>=0; b--)
-			{
-				pix = psource[b];
-				prowdest[b] = ((unsigned char *)vid.colormap)
-						[(light & 0xFF00) + pix];
-				light += lightstep;
-			}
-	
-			psource += sourcetstep;
-			lightright += lightrightstep;
-			lightleft += lightleftstep;
-			prowdest += surfrowbytes;
-		}
-
-		if (psource >= r_sourcemax)
-			psource -= r_stepback;
-	}
+	R_LightBlock8 (2, 1);
 }
 
 

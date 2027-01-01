@@ -53,7 +53,7 @@ typedef struct entity_s
 	struct efrag_s			*efrag;			// linked list of efrags
 	int						frame;
 	float					syncbase;		// for client-side animations
-	byte					*colormap;
+	byte					*colormap;	// RQUAKE: 256: what each of the skin's colours becomes
 	int						effects;		// light, particals, etc
 	int						skinnum;		// for Alias models
 	int						visframe;		// last frame this entity was
@@ -107,6 +107,7 @@ typedef struct
 extern	int		reinit_surfcache;
 
 
+extern	byte		r_samecolors[256];		// (they stay as they are)
 extern	refdef_t	r_refdef;
 extern vec3_t	r_origin, vpn, vright, vup;
 

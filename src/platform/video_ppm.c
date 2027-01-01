@@ -26,13 +26,13 @@
 
 static struct {
     rs_scaler sc;
-    uint32_t pal[256];
+    const uint32_t *pal;        /* RS_COLOURS of them */
     uint32_t *fb;
     int frame, target, every, remaining;
     const char *out;
     int vsync_hz, stats, waited;
     long long next_vblank_ns;
-    uint8_t *prev;              /* previous source frame, for repeat stats */
+    uint16_t *prev;             /* previous source frame, for repeat stats */
     int stat_frames, stat_repeats;
     long long stat_start_ns;
     int buffered;               /* frames go through present_queue */
@@ -41,7 +41,7 @@ static struct {
     int ow, oh;
 } P;
 
-static void show_frame(const uint8_t *src, const uint32_t pal[256],
+static void show_frame(const uint16_t *src, const uint32_t *pal,
                        const uint32_t *ov, int ow, int oh);
 
 void rv_default_config(rv_config *cfg, int src_w, int src_h)
@@ -70,7 +70,7 @@ int rv_init(const rv_config *cfg)
     P.every = (e = getenv("RQUAKE_FAKE_EVERY")) ? atoi(e) : 0;
     P.vsync_hz = (e = getenv("RQUAKE_FAKE_VSYNC_HZ")) ? atoi(e) : 0;
     P.stats = (e = getenv("RQUAKE_FAKE_STATS")) ? atoi(e) : 0;
-    P.prev = calloc((size_t)cfg->src_w * cfg->src_h, 1);
+    P.prev = calloc((size_t)cfg->src_w * cfg->src_h, sizeof(*P.prev));
     P.remaining = (e = getenv("RQUAKE_FAKE_COUNT")) ? atoi(e) : 1;
     if (P.remaining < 1)
         P.remaining = 1;
@@ -111,11 +111,9 @@ void rv_get_info(rv_info *i)
     snprintf(i->monitor, sizeof(i->monitor), "PPM FILES");
 }
 
-void rv_set_palette(const uint8_t rgb[768])
+void rv_set_colours(const uint32_t *colours)
 {
-    for (int i = 0; i < 256; i++)
-        P.pal[i] = 0xff000000u | (uint32_t)rgb[i * 3] << 16 |
-                   (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+    P.pal = colours;
 }
 
 static long long now_ns(void)
@@ -151,9 +149,9 @@ void rv_wait_ready(void)
 
 static void output_frame(void);
 
-void rv_present(const uint8_t *src)
+void rv_present(const uint16_t *src)
 {
-    size_t n = (size_t)P.sc.src_w * P.sc.src_h;
+    size_t n = (size_t)P.sc.src_w * P.sc.src_h * sizeof(*src);
 
     if (P.stats && P.prev) {
         long long t = now_ns();
@@ -183,7 +181,7 @@ void rv_present(const uint8_t *src)
 }
 
 /* Buffered: one frame, on the presenter thread. */
-static void show_frame(const uint8_t *src, const uint32_t pal[256],
+static void show_frame(const uint16_t *src, const uint32_t *pal,
                        const uint32_t *ov, int ow, int oh)
 {
     wait_vblank();
@@ -277,7 +275,7 @@ int rv_resize(int src_w, int src_h, int fit)
     P.ov = NULL;
     rs_set_bands(&P.sc, bands);
     free(P.prev);
-    P.prev = calloc((size_t)src_w * src_h, 1);
+    P.prev = calloc((size_t)src_w * src_h, sizeof(*P.prev));
     rs_clear(&P.sc, P.fb, (size_t)P.sc.phys_w * 4, 0xff000000u);
     if (buffered)
         P.buffered = pq_start(show_frame, src_w, src_h) == 0;

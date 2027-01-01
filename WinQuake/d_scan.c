@@ -25,10 +25,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "r_local.h"
 #include "d_local.h"
 
-unsigned char	*r_turb_pbase, *r_turb_pdest;
-fixed16_t		r_turb_s, r_turb_t, r_turb_sstep, r_turb_tstep;
-int				*r_turb_turb;
-int				r_turb_spancount;
+PER_CORE unsigned char	*r_turb_pbase;
+PER_CORE dot_t			*r_turb_pdest;
+PER_CORE fixed16_t		r_turb_s, r_turb_t, r_turb_sstep, r_turb_tstep;
+PER_CORE int				*r_turb_turb;
+PER_CORE int				r_turb_spancount;
 
 void D_DrawTurbulent8Span (void);
 
@@ -41,52 +42,52 @@ D_WarpScreen
 // the sine warp, to keep the edges from wrapping
 =============
 */
+// RQUAKE: the waves were 3 pixels high and 128 long on any screen, made
+// for 320x200; now they are that many 320ths of the width
+static int	warp_turb[MAXWIDTH > MAXHEIGHT ? MAXWIDTH : MAXHEIGHT];
+static dot_t	*warp_rows[MAXHEIGHT + AMP2*2*(MAXWIDTH/320 + 1)];
+static int	warp_columns[MAXWIDTH + AMP2*2*(MAXWIDTH/320 + 1)];
+
+static void D_WarpLines (int from, int to)
+{
+	int			u, v;
+	const int	width = scr_vrect.width, *turb = warp_turb;
+
+	for (v=from ; v<to ; v++)
+	{
+		dot_t	*dest = vid.buffer + (scr_vrect.y + v) * vid.rowbytes + scr_vrect.x;
+		int		*col = &warp_columns[turb[v]];
+		dot_t	**row = &warp_rows[v];
+
+		for (u=0 ; u<width ; u++)
+			dest[u] = row[turb[u]][col[u]];
+	}
+}
+
 void D_WarpScreen (void)
 {
-	int		w, h;
-	int		u,v;
-	byte	*dest;
-	int		*turb;
-	int		*col;
-	byte	**row;
-	byte	*rowptr[MAXHEIGHT+(AMP2*2)];
-	int		column[MAXWIDTH+(AMP2*2)];
-	float	wratio, hratio;
+	int		w, h, u, v, amp;
+	float	scale, phase;
 
 	w = r_refdef.vrect.width;
 	h = r_refdef.vrect.height;
+	scale = vid.width / 320.0;
+	if (scale < 1)
+		scale = 1;
+	amp = (int)(AMP2 * 2 * scale);
 
-	wratio = w / (float)scr_vrect.width;
-	hratio = h / (float)scr_vrect.height;
+	for (v=0 ; v<scr_vrect.height+amp ; v++)
+		warp_rows[v] = d_viewbuffer + screenwidth *
+				(r_refdef.vrect.y + v * h / (scr_vrect.height + amp));
 
-	for (v=0 ; v<scr_vrect.height+AMP2*2 ; v++)
-	{
-		rowptr[v] = d_viewbuffer + (r_refdef.vrect.y * screenwidth) +
-				 (screenwidth * (int)((float)v * hratio * h / (h + AMP2 * 2)));
-	}
+	for (u=0 ; u<scr_vrect.width+amp ; u++)
+		warp_columns[u] = r_refdef.vrect.x + u * w / (scr_vrect.width + amp);
 
-	for (u=0 ; u<scr_vrect.width+AMP2*2 ; u++)
-	{
-		column[u] = r_refdef.vrect.x +
-				(int)((float)u * wratio * w / (w + AMP2 * 2));
-	}
+	phase = (int)(cl.time*SPEED*scale) % (int)(CYCLE*scale);
+	for (u=0 ; u<scr_vrect.width || u<scr_vrect.height ; u++)
+		warp_turb[u] = (int)(AMP2 * scale * (1 + sin ((u + phase) * (2*M_PI) / (CYCLE*scale))));
 
-	turb = intsintable + ((int)(cl.time*SPEED)&(CYCLE-1));
-	dest = vid.buffer + scr_vrect.y * vid.rowbytes + scr_vrect.x;
-
-	for (v=0 ; v<scr_vrect.height ; v++, dest += vid.rowbytes)
-	{
-		col = &column[turb[v]];
-		row = &rowptr[v];
-
-		for (u=0 ; u<scr_vrect.width ; u+=4)
-		{
-			dest[u+0] = row[turb[u+0]][col[u+0]];
-			dest[u+1] = row[turb[u+1]][col[u+1]];
-			dest[u+2] = row[turb[u+2]][col[u+2]];
-			dest[u+3] = row[turb[u+3]][col[u+3]];
-		}
-	}
+	R_WarpLines (D_WarpLines, scr_vrect.height);
 }
 
 
@@ -99,16 +100,26 @@ D_DrawTurbulent8Span
 */
 void D_DrawTurbulent8Span (void)
 {
-	int		sturb, tturb;
+	int					sturb, tturb, count = r_turb_spancount;
+	fixed16_t			s = r_turb_s, t = r_turb_t;		// (RQUAKE: local, as in D_DrawSpans8)
+	const fixed16_t		sstep = r_turb_sstep, tstep = r_turb_tstep;
+	const int			*turb = r_turb_turb;
+	const unsigned char	*pbase = r_turb_pbase;
+	dot_t				*pdest = r_turb_pdest;
 
 	do
 	{
-		sturb = ((r_turb_s + r_turb_turb[(r_turb_t>>16)&(CYCLE-1)])>>16)&63;
-		tturb = ((r_turb_t + r_turb_turb[(r_turb_s>>16)&(CYCLE-1)])>>16)&63;
-		*r_turb_pdest++ = *(r_turb_pbase + (tturb<<6) + sturb);
-		r_turb_s += r_turb_sstep;
-		r_turb_t += r_turb_tstep;
-	} while (--r_turb_spancount > 0);
+		sturb = ((s + turb[(t>>16)&(CYCLE-1)])>>16)&63;
+		tturb = ((t + turb[(s>>16)&(CYCLE-1)])>>16)&63;
+		*pdest++ = DOT_UNLIT (*(pbase + (tturb<<6) + sturb));
+		s += sstep;
+		t += tstep;
+	} while (--count > 0);
+
+	r_turb_s = s;
+	r_turb_t = t;
+	r_turb_pdest = pdest;
+	r_turb_spancount = 0;
 }
 
 #endif	// !id386
@@ -139,8 +150,7 @@ void Turbulent8 (espan_t *pspan)
 
 	do
 	{
-		r_turb_pdest = (unsigned char *)((byte *)d_viewbuffer +
-				(screenwidth * pspan->v) + pspan->u);
+		r_turb_pdest = d_viewbuffer + screenwidth * pspan->v + pspan->u;
 
 		count = pspan->count;
 
@@ -252,134 +262,115 @@ void Turbulent8 (espan_t *pspan)
 /*
 =============
 D_DrawSpans8
+
+RQUAKE: the same, to the pixel. But what doesn't change in a span is in local variables: a
+pixel is a byte, which for the compiler could be part of anything, so it read the texture's
+width again after each one.
 =============
 */
 void D_DrawSpans8 (espan_t *pspan)
 {
-	int				count, spancount;
-	unsigned char	*pbase, *pdest;
-	fixed16_t		s, t, snext, tnext, sstep, tstep;
-	float			sdivz, tdivz, zi, z, du, dv, spancountminus1;
-	float			sdivz8stepu, tdivz8stepu, zi8stepu;
+	int					count, spancount;
+	dot_t				*pdest;
+	fixed16_t			s, t, snext, tnext, sstep, tstep;
+	float				sdivz, tdivz, zi, z, du, dv, spancountminus1;
+	const dot_t			*const pbase = (dot_t *)cacheblock;
+	const int			width = cachewidth;
+	const float			sdivzstepu = d_sdivzstepu, tdivzstepu = d_tdivzstepu, zistepu = d_zistepu;
+	const float			sdivzstepv = d_sdivzstepv, tdivzstepv = d_tdivzstepv, zistepv = d_zistepv;
+	const float			sdivzorigin = d_sdivzorigin, tdivzorigin = d_tdivzorigin, ziorigin = d_ziorigin;
+	const float			sdivz8stepu = sdivzstepu * 8, tdivz8stepu = tdivzstepu * 8, zi8stepu = zistepu * 8;
+	const fixed16_t		sadj = sadjust, tadj = tadjust, exts = bbextents, extt = bbextentt;
 
-	sstep = 0;	// keep compiler happy
-	tstep = 0;	// ditto
-
-	pbase = (unsigned char *)cacheblock;
-
-	sdivz8stepu = d_sdivzstepu * 8;
-	tdivz8stepu = d_tdivzstepu * 8;
-	zi8stepu = d_zistepu * 8;
+#define CLAMP(v, low, high)	((v) > (high) ? (high) : (v) < (low) ? (low) : (v))
+#define TEXEL	pbase[(s >> 16) + (t >> 16) * width]
 
 	do
 	{
-		pdest = (unsigned char *)((byte *)d_viewbuffer +
-				(screenwidth * pspan->v) + pspan->u);
-
+		pdest = d_viewbuffer + screenwidth * pspan->v + pspan->u;
 		count = pspan->count;
 
 	// calculate the initial s/z, t/z, 1/z, s, and t and clamp
 		du = (float)pspan->u;
 		dv = (float)pspan->v;
 
-		sdivz = d_sdivzorigin + dv*d_sdivzstepv + du*d_sdivzstepu;
-		tdivz = d_tdivzorigin + dv*d_tdivzstepv + du*d_tdivzstepu;
-		zi = d_ziorigin + dv*d_zistepv + du*d_zistepu;
+		sdivz = sdivzorigin + dv*sdivzstepv + du*sdivzstepu;
+		tdivz = tdivzorigin + dv*tdivzstepv + du*tdivzstepu;
+		zi = ziorigin + dv*zistepv + du*zistepu;
 		z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
 
-		s = (int)(sdivz * z) + sadjust;
-		if (s > bbextents)
-			s = bbextents;
-		else if (s < 0)
-			s = 0;
+		s = (int)(sdivz * z) + sadj;
+		s = CLAMP (s, 0, exts);
+		t = (int)(tdivz * z) + tadj;
+		t = CLAMP (t, 0, extt);
 
-		t = (int)(tdivz * z) + tadjust;
-		if (t > bbextentt)
-			t = bbextentt;
-		else if (t < 0)
-			t = 0;
-
-		do
+	// eight at a time, s and t exact at both ends. (At the far end 8 at least:
+	// prevent round-off error on <0 steps from causing overstepping & running
+	// off the edge of the texture)
+		while (count > 8)
 		{
-		// calculate s and t at the far end of the span
-			if (count >= 8)
-				spancount = 8;
-			else
-				spancount = count;
+			sdivz += sdivz8stepu;
+			tdivz += tdivz8stepu;
+			zi += zi8stepu;
+			z = (float)0x10000 / zi;
 
-			count -= spancount;
+			snext = (int)(sdivz * z) + sadj;
+			snext = CLAMP (snext, 8, exts);
+			tnext = (int)(tdivz * z) + tadj;
+			tnext = CLAMP (tnext, 8, extt);
 
-			if (count)
-			{
-			// calculate s/z, t/z, zi->fixed s and t at far end of span,
-			// calculate s and t steps across span by shifting
-				sdivz += sdivz8stepu;
-				tdivz += tdivz8stepu;
-				zi += zi8stepu;
-				z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
+			sstep = (snext - s) >> 3;
+			tstep = (tnext - t) >> 3;
 
-				snext = (int)(sdivz * z) + sadjust;
-				if (snext > bbextents)
-					snext = bbextents;
-				else if (snext < 8)
-					snext = 8;	// prevent round-off error on <0 steps from
-								//  from causing overstepping & running off the
-								//  edge of the texture
-
-				tnext = (int)(tdivz * z) + tadjust;
-				if (tnext > bbextentt)
-					tnext = bbextentt;
-				else if (tnext < 8)
-					tnext = 8;	// guard against round-off error on <0 steps
-
-				sstep = (snext - s) >> 3;
-				tstep = (tnext - t) >> 3;
-			}
-			else
-			{
-			// calculate s/z, t/z, zi->fixed s and t at last pixel in span (so
-			// can't step off polygon), clamp, calculate s and t steps across
-			// span by division, biasing steps low so we don't run off the
-			// texture
-				spancountminus1 = (float)(spancount - 1);
-				sdivz += d_sdivzstepu * spancountminus1;
-				tdivz += d_tdivzstepu * spancountminus1;
-				zi += d_zistepu * spancountminus1;
-				z = (float)0x10000 / zi;	// prescale to 16.16 fixed-point
-				snext = (int)(sdivz * z) + sadjust;
-				if (snext > bbextents)
-					snext = bbextents;
-				else if (snext < 8)
-					snext = 8;	// prevent round-off error on <0 steps from
-								//  from causing overstepping & running off the
-								//  edge of the texture
-
-				tnext = (int)(tdivz * z) + tadjust;
-				if (tnext > bbextentt)
-					tnext = bbextentt;
-				else if (tnext < 8)
-					tnext = 8;	// guard against round-off error on <0 steps
-
-				if (spancount > 1)
-				{
-					sstep = (snext - s) / (spancount - 1);
-					tstep = (tnext - t) / (spancount - 1);
-				}
-			}
-
-			do
-			{
-				*pdest++ = *(pbase + (s >> 16) + (t >> 16) * cachewidth);
-				s += sstep;
-				t += tstep;
-			} while (--spancount > 0);
+			pdest[0] = TEXEL; s += sstep; t += tstep;
+			pdest[1] = TEXEL; s += sstep; t += tstep;
+			pdest[2] = TEXEL; s += sstep; t += tstep;
+			pdest[3] = TEXEL; s += sstep; t += tstep;
+			pdest[4] = TEXEL; s += sstep; t += tstep;
+			pdest[5] = TEXEL; s += sstep; t += tstep;
+			pdest[6] = TEXEL; s += sstep; t += tstep;
+			pdest[7] = TEXEL;
+			pdest += 8;
+			count -= 8;
 
 			s = snext;
 			t = tnext;
+		}
 
-		} while (count > 0);
+	// calculate s/z, t/z, zi->fixed s and t at last pixel in span (so
+	// can't step off polygon), clamp, calculate s and t steps across
+	// span by division, biasing steps low so we don't run off the
+	// texture
+		spancount = count;
+		if (spancount > 1)
+		{
+			spancountminus1 = (float)(spancount - 1);
+			sdivz += sdivzstepu * spancountminus1;
+			tdivz += tdivzstepu * spancountminus1;
+			zi += zistepu * spancountminus1;
+			z = (float)0x10000 / zi;
+
+			snext = (int)(sdivz * z) + sadj;
+			snext = CLAMP (snext, 8, exts);
+			tnext = (int)(tdivz * z) + tadj;
+			tnext = CLAMP (tnext, 8, extt);
+
+			sstep = (snext - s) / (spancount - 1);
+			tstep = (tnext - t) / (spancount - 1);
+
+			do
+			{
+				*pdest++ = TEXEL;
+				s += sstep;
+				t += tstep;
+			} while (--spancount > 0);
+		}
+		else if (spancount == 1)
+			*pdest = TEXEL;
 
 	} while ((pspan = pspan->pnext) != NULL);
+#undef CLAMP
+#undef TEXEL
 }
 
 #endif
@@ -390,20 +381,27 @@ void D_DrawSpans8 (espan_t *pspan)
 /*
 =============
 D_DrawZSpans
+
+RQUAKE: eight at a time
 =============
 */
+typedef int		int4_t __attribute__ ((vector_size (16)));
+typedef short	short8_t __attribute__ ((vector_size (16)));
+typedef unsigned	uint4_t __attribute__ ((vector_size (16)));
+
 void D_DrawZSpans (espan_t *pspan)
 {
-	int				count, doublecount, izistep;
-	int				izi;
-	short			*pdest;
-	unsigned		ltemp;
-	double			zi;
-	float			du, dv;
+	int			count;
+	unsigned	izi, izistep;
+	short		*pdest;
+	double		zi;
+	float		du, dv;
+	uint4_t		lo, hi, step8;
 
 // FIXME: check for clamping/range problems
 // we count on FP exceptions being turned off to avoid range problems
 	izistep = (int)(d_zistepu * 0x8000 * 0x10000);
+	step8 = (uint4_t){ izistep, izistep, izistep, izistep } * 8;
 
 	do
 	{
@@ -419,28 +417,29 @@ void D_DrawZSpans (espan_t *pspan)
 	// we count on FP exceptions being turned off to avoid range problems
 		izi = (int)(zi * 0x8000 * 0x10000);
 
-		if ((long)pdest & 0x02)
+		if (count >= 8)
 		{
-			*pdest++ = (short)(izi >> 16);
-			izi += izistep;
-			count--;
-		}
-
-		if ((doublecount = count >> 1) > 0)
-		{
+			lo = (uint4_t){ izi, izi + izistep, izi + izistep * 2, izi + izistep * 3 };
+			hi = lo + (uint4_t){ izistep, izistep, izistep, izistep } * 4;
 			do
 			{
-				ltemp = izi >> 16;
-				izi += izistep;
-				ltemp |= izi & 0xFFFF0000;
-				izi += izistep;
-				*(int *)pdest = ltemp;
-				pdest += 2;
-			} while (--doublecount > 0);
-		}
+				// the upper half of each
+				const short8_t	z = __builtin_shufflevector ((short8_t)lo, (short8_t)hi,
+											1, 3, 5, 7, 9, 11, 13, 15);
 
-		if (count & 1)
-			*pdest = (short)(izi >> 16);
+				memcpy (pdest, &z, sizeof(z));
+				lo += step8;
+				hi += step8;
+				pdest += 8;
+				count -= 8;
+			} while (count >= 8);
+			izi = lo[0];
+		}
+		for ( ; count > 0 ; count--)
+		{
+			*pdest++ = (short)((int)izi >> 16);
+			izi += izistep;
+		}
 
 	} while ((pspan = pspan->pnext) != NULL);
 }

@@ -33,10 +33,19 @@ float		skytime;
 byte		*r_skysource;
 
 int r_skymade;
+static int	xlast = -1, ylast = -1;		// what newsky is made for (R_MakeSky)
 int r_skydirect;		// not used?
 
 
 // TODO: clean up these routines
+
+// RQUAKE: the clouds in front moved a whole texel at a time, 8 times a second, over the layer
+// behind them, which carries them along at the same speed again, smoothly. 1: the clouds are
+// where they should be in every frame, at the same speed. 0: as id drew them
+cvar_t		r_smoothsky = {"r_smoothsky", "1", true};
+byte		r_frontsky[SKYSIZE*SKYSIZE];	// the clouds (0: nothing there)
+fixed16_t	r_frontshift;					// how far they are ahead of the layer behind them
+qboolean	r_skyissmooth;					// in this frame
 
 byte	bottomsky[128*131];
 byte	bottommask[128*131];
@@ -85,7 +94,11 @@ void R_InitSky (texture_t *mt)
 		}
 	}
 	
+	for (i=0 ; i<SKYSIZE ; i++)
+		memcpy (r_frontsky + i*SKYSIZE, src + i*256, SKYSIZE);
+
 	r_skysource = newsky;
+	xlast = ylast = -1;		// RQUAKE: (another map's sky could stay for an eighth of a second)
 }
 
 
@@ -100,7 +113,6 @@ void R_MakeSky (void)
 	int			ofs, baseofs;
 	int			xshift, yshift;
 	unsigned	*pnewsky;
-	static int	xlast = -1, ylast = -1;
 
 	xshift = skytime*skyspeed;
 	yshift = skytime*skyspeed;
@@ -272,7 +284,10 @@ void R_SetSkyFrame (void)
 	temp = SKYSIZE * s1 * s2;
 
 	skytime = cl.time - ((int)(cl.time / temp) * temp);
-	
+
+	// (R_MakeSky's xshift and yshift, but for the fraction)
+	r_frontshift = (int)(skytime*skyspeed * 0x10000);
+	r_skyissmooth = r_smoothsky.value != 0;
 
 	r_skymade = 0;
 }

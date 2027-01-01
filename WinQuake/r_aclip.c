@@ -27,6 +27,7 @@ static finalvert_t		fv[2][8];
 static auxvert_t		av[8];
 
 void R_AliasProjectFinalVert (finalvert_t *fv, auxvert_t *av);
+void R_AliasAddClipped (finalvert_t *verts, int count, int facesfront);
 void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1,
 	finalvert_t *out);
 void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
@@ -236,7 +237,6 @@ R_AliasClipTriangle
 void R_AliasClipTriangle (mtriangle_t *ptri)
 {
 	int				i, k, pingpong;
-	mtriangle_t		mtri;
 	unsigned		clipflags;
 
 // copy vertexes and fix seam texture coordinates
@@ -334,17 +334,6 @@ void R_AliasClipTriangle (mtriangle_t *ptri)
 	}
 
 // draw triangles
-	mtri.facesfront = ptri->facesfront;
-	r_affinetridesc.ptriangles = &mtri;
-	r_affinetridesc.pfinalverts = fv[pingpong];
-
-// FIXME: do all at once as trifan?
-	mtri.vertindex[0] = 0;
-	for (i=1 ; i<k-1 ; i++)
-	{
-		mtri.vertindex[1] = i;
-		mtri.vertindex[2] = i+1;
-		D_PolysetDraw ();
-	}
+	R_AliasAddClipped (fv[pingpong], k, ptri->facesfront);
 }
 

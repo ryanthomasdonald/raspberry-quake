@@ -36,6 +36,7 @@ typedef struct {
     int modes;                 /* modes the display offers */
     int vsync;
     char monitor[16];          /* its name, from its EDID ("" unknown) */
+    int hardware;              /* the display chip does the scaling (drm_chip.h) */
 } rv_info;
 
 /* Fills in defaults, then applies the environment overrides
@@ -45,8 +46,10 @@ void rv_default_config(rv_config *cfg, int src_w, int src_h);
 
 int  rv_init(const rv_config *cfg);
 void rv_get_info(rv_info *info);
-void rv_set_palette(const uint8_t rgb[768]); /* 256 x (r,g,b) */
-void rv_present(const uint8_t *src);         /* src_w * src_h indexed pixels */
+/* what each pixel is on the screen: RS_COLOURS of 0xffRRGGBB, which stay where
+ * they are and may change between two rv_present */
+void rv_set_colours(const uint32_t *colours);
+void rv_present(const uint16_t *src);        /* src_w * src_h of them */
 /* True-colour frame: src_w * src_h XRGB8888 pixels (the loader). */
 void rv_present32(const uint32_t *src);
 /* Block until the last presented frame is on screen (with vsync: the next

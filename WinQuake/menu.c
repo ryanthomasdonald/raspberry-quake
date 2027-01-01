@@ -459,6 +459,7 @@ void M_ScanSaves (void)
 		strcpy (m_filenames[i], "--- UNUSED SLOT ---");
 		loadable[i] = false;
 		sprintf (name, "%s/s%i.sav", com_gamedir, i);
+		Sys_FinishWrite (name);
 		f = fopen (name, "r");
 		if (!f)
 			continue;
@@ -1050,12 +1051,14 @@ again:
 /* OPTIONS MENU */
 
 #ifdef _WIN32
-#define	OPTIONS_ITEMS	14
+#define	OPTIONS_ITEMS	15
 #else
-#define	OPTIONS_ITEMS	13
+#define	OPTIONS_ITEMS	14	// RQUAKE: one more, Smooth Sky
 #endif
 
 #define	SLIDER_RANGE	10
+
+extern cvar_t	r_smoothsky;
 
 int		options_cursor;
 
@@ -1066,7 +1069,7 @@ void M_Menu_Options_f (void)
 	m_entersound = true;
 
 #ifdef _WIN32
-	if ((options_cursor == 13) && (modestate != MS_WINDOWED))
+	if ((options_cursor == 14) && (modestate != MS_WINDOWED))
 	{
 		options_cursor = 0;
 	}
@@ -1150,8 +1153,12 @@ void M_AdjustSliders (int dir)
 		Cvar_SetValue ("lookstrafe", !lookstrafe.value);
 		break;
 
+	case 12:	// RQUAKE: smooth sky
+		Cvar_SetValue ("r_smoothsky", !r_smoothsky.value);
+		break;
+
 #ifdef _WIN32
-	case 13:	// _windowed_mouse
+	case 14:	// _windowed_mouse
 		Cvar_SetValue ("_windowed_mouse", !_windowed_mouse.value);
 		break;
 #endif
@@ -1233,14 +1240,17 @@ void M_Options_Draw (void)
 	M_Print (16, 120, "            Lookstrafe");
 	M_DrawCheckbox (220, 120, lookstrafe.value);
 
+	M_Print (16, 128, "            Smooth Sky");
+	M_DrawCheckbox (220, 128, r_smoothsky.value != 0);
+
 	if (vid_menudrawfn)
-		M_Print (16, 128, "         Video Options");
+		M_Print (16, 136, "         Video Options");
 
 #ifdef _WIN32
 	if (modestate == MS_WINDOWED)
 	{
-		M_Print (16, 136, "             Use Mouse");
-		M_DrawCheckbox (220, 136, _windowed_mouse.value);
+		M_Print (16, 144, "             Use Mouse");
+		M_DrawCheckbox (220, 144, _windowed_mouse.value);
 	}
 #endif
 
@@ -1271,7 +1281,7 @@ void M_Options_Key (int k)
 		case 2:
 			Cbuf_AddText ("exec default.cfg\n");
 			break;
-		case 12:
+		case 13:
 			M_Menu_Video_f ();
 			break;
 		default:
@@ -1303,19 +1313,19 @@ void M_Options_Key (int k)
 		break;
 	}
 
-	if (options_cursor == 12 && vid_menudrawfn == NULL)
+	if (options_cursor == 13 && vid_menudrawfn == NULL)
 	{
 		if (k == K_UPARROW)
-			options_cursor = 11;
+			options_cursor = 12;
 		else
 			options_cursor = 0;
 	}
 
 #ifdef _WIN32
-	if ((options_cursor == 13) && (modestate != MS_WINDOWED))
+	if ((options_cursor == 14) && (modestate != MS_WINDOWED))
 	{
 		if (k == K_UPARROW)
-			options_cursor = 12;
+			options_cursor = 13;
 		else
 			options_cursor = 0;
 	}

@@ -42,12 +42,14 @@ void D_Sky_uv_To_st (int u, int v, fixed16_t *s, fixed16_t *t)
 	else
 		temp = (float)r_refdef.vrect.height;
 
+	temp *= 2.0 / r_refdef.horizontalFieldOfView;	// RQUAKE: (it was drawn for 90 degrees)
 	wu = 8192.0 * (float)(u-((int)vid.width>>1)) / temp;
 	wv = 8192.0 * (float)(((int)vid.height>>1)-v) / temp;
 
-	end[0] = 4096*vpn[0] + wu*vright[0] + wv*vup[0];
-	end[1] = 4096*vpn[1] + wu*vright[1] + wv*vup[1];
-	end[2] = 4096*vpn[2] + wu*vright[2] + wv*vup[2];
+	// RQUAKE: base_... are the same, but for when a brush model is prepared meanwhile
+	end[0] = 4096*base_vpn[0] + wu*base_vright[0] + wv*base_vup[0];
+	end[1] = 4096*base_vpn[1] + wu*base_vright[1] + wv*base_vup[1];
+	end[2] = 4096*base_vpn[2] + wu*base_vright[2] + wv*base_vup[2];
 	end[2] *= 3;
 	VectorNormalize (end);
 
@@ -65,17 +67,20 @@ D_DrawSkyScans8
 void D_DrawSkyScans8 (espan_t *pspan)
 {
 	int				count, spancount, u, v;
-	unsigned char	*pdest;
+	dot_t			*pdest;
 	fixed16_t		s, t, snext, tnext, sstep, tstep;
 	int				spancountminus1;
+	const byte		*skysource = r_skysource;
+	const byte		*back = r_skysource + SKYSIZE, *front = r_frontsky;
+	const fixed16_t	ahead = r_frontshift;
+	byte			cloud;
 
 	sstep = 0;	// keep compiler happy
 	tstep = 0;	// ditto
 
 	do
 	{
-		pdest = (unsigned char *)((byte *)d_viewbuffer +
-				(screenwidth * pspan->v) + pspan->u);
+		pdest = d_viewbuffer + screenwidth * pspan->v + pspan->u;
 
 		count = pspan->count;
 
@@ -120,10 +125,22 @@ void D_DrawSkyScans8 (espan_t *pspan)
 				}
 			}
 
-			do
+			// RQUAKE: both layers where they are at this moment (r_smoothsky)
+			if (r_skyissmooth)
+				do
+				{
+					cloud = front[(((t + ahead) & R_SKY_TMASK) >> (16 - SKYSHIFT)) +
+							(((s + ahead) & R_SKY_SMASK) >> 16)];
+					if (!cloud)
+						cloud = back[((t & R_SKY_TMASK) >> 8) + ((s & R_SKY_SMASK) >> 16)];
+					*pdest++ = DOT_UNLIT (cloud);
+					s += sstep;
+					t += tstep;
+				} while (--spancount > 0);
+			else do
 			{
-				*pdest++ = r_skysource[((t & R_SKY_TMASK) >> 8) +
-						((s & R_SKY_SMASK) >> 16)];
+				*pdest++ = DOT_UNLIT (skysource[((t & R_SKY_TMASK) >> 8) +
+						((s & R_SKY_SMASK) >> 16)]);
 				s += sstep;
 				t += tstep;
 			} while (--spancount > 0);

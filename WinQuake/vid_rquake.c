@@ -22,8 +22,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // output (scaled, or 1:1 in the "native" test-bed fit), keyboard and mouse
 // come from evdev.
 //
-// Video modes: the 4:3 resolutions in vid_modes[] that fit on the screen,
-// chosen with vid_mode (saved in config.cfg) or Options > Video Options.
+// Video modes: the resolutions in vid_modes[] that fit on the screen, 4:3 and
+// of the screen's own shape, chosen with vid_mode (saved in config.cfg) or Options > Video Options.
 // The display itself always stays at its own native mode; only the
 // game's frame changes size.
 
@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "d_local.h"
 #include "input.h"
 #include "platform/input.h"
+#include "slow_rquake.h"
 #include "stats.h"
 #include "video.h"
 
@@ -44,7 +45,8 @@ typedef struct
 	int		width, height;
 } vmode_t;
 
-// (MAXWIDTH x MAXHEIGHT in r_shared.h is 1280x1024)
+// (MAXWIDTH x MAXHEIGHT in r_shared.h is 1920x1200. config.cfg has their numbers: new
+// ones go to the end)
 static vmode_t	vid_modes[] =
 {
 	{ 320, 200 },		// 0: id's default: 4:3 with tall pixels
@@ -56,7 +58,18 @@ static vmode_t	vid_modes[] =
 	{ 800, 600 },
 	{ 1024, 768 },
 	{ 1280, 960 },
+	{ 1440, 1080 },
+	{ 1600, 1200 },
+	{ 960, 540 },		// 11: wide ones from here on
+	{ 960, 600 },
+	{ 1280, 720 },
+	{ 1280, 800 },
+	{ 1600, 900 },
+	{ 1600, 1000 },
+	{ 1920, 1080 },
+	{ 1920, 1200 },
 };
+#define	FIRST_WIDE		11
 #define	NUM_MODES	(int)(sizeof(vid_modes) / sizeof(vid_modes[0]))
 #define	DEFAULT_MODE	6		// 800x600: an exact 2x (1600x1200) on 1920x1200
 
@@ -74,6 +87,12 @@ cvar_t	_vid_default_mode = {"_vid_default_mode", "6", true};
 // benchmarks (timedemo is otherwise capped at the screen's refresh rate)
 cvar_t	vid_vsync = {"vid_vsync", "1"};
 static float	vsync_set = -1;
+// 32: what is lit has any brightness of its texture's colours. 8: of the 256 colours
+// the nearest, in 64 steps, as id's Quake
+cvar_t	vid_colors = {"vid_colors", "32", true};
+static float	colors_set = -1;
+unsigned		vid_dotcolors[RS_COLOURS];		// each dot_t as 0xffRRGGBB
+static byte		vid_becomes[3][256];			// bonus and pain flashes, gamma
 
 // (menu.c's drawing helpers, which it doesn't declare in a header)
 void M_DrawPic (int x, int y, qpic_t *pic);
@@ -114,14 +133,15 @@ static void VID_StatsLines (void)
 		  info->phys_w, info->phys_h, info->refresh_mhz / 1000,
 		  info->refresh_mhz % 1000 / 10);
 	LINE ("GAME", white, "%dX%d, 2D %dX", vid.width, vid.height, draw_scale);
+	LINE ("COLORS", white, vid_colors.value == 8 ? "CLASSIC" : "32-BIT");
 	if (info->img_w == (int)vid.width && info->img_h == (int)vid.height)
 		LINE ("FIT", white, "1:1 NATIVE");
 	else
-		LINE ("FIT", white, "%s %s", info->img_w * 3 == info->img_h * 4 ? "4:3" : "SQUARE",
+		LINE ("FIT", white, "%s %s", info->img_w * 3 == info->img_h * 4 ? "4:3" : "WIDE",
 			  info->filtered ? "BLENDED" : "INTEGER");
 	LINE ("IMAGE", white, "%dX%d AT %d,%d", info->img_w, info->img_h,
 		  info->off_x, info->off_y);
-	LINE ("PRESENT", white, "%s, %s", t.buffered ? "BUFFERED" : "DIRECT",
+	LINE ("PRESENT", white, "%s, %s", info->hardware ? "HARDWARE" : t.buffered ? "BUFFERED" : "DIRECT",
 		  info->vsync ? "VSYNC" : "NO VSYNC");
 #undef LINE
 	rst_set_video (l, n);
@@ -139,10 +159,84 @@ VID_ModeFits: the mode's image fits on the screen (1:1 in the native fit)
 static int VID_ModeFits (int m)
 {
 #ifdef __EMSCRIPTEN__
-	return 1;	// (the browser: the page sizes the canvas, the shader scales)
+	return m < FIRST_WIDE;	// (the browser: the page's canvas is 4:3, the shader scales)
 #else
-	return vid_modes[m].width <= display.log_w && vid_modes[m].height <= display.log_h;
+	int		w = display.log_w, h = display.log_h;
+
+	if (vid_modes[m].width > w || vid_modes[m].height > h)
+		return 0;
+	// (of the wide ones only the screen's shape, if it has one of theirs)
+	if (m >= FIRST_WIDE && (w * 9 == h * 16 || w * 10 == h * 16))
+		return vid_modes[m].width * h == vid_modes[m].height * w;
+	return 1;
 #endif
+}
+
+/*
+================
+VID_MakeColors
+
+What every dot_t looks like. id's table (gfx/colormap.lmp) has, for 64 brightnesses,
+which of the 256 colours is nearest to each colour times 2 - 2 * brightness / 63. Without
+the last step, picking one of the 256, there are no bands. The colours that glow (the last
+32) and what isn't lit at all are the same in both
+================
+*/
+static void VID_MakeColors (void)
+{
+	const qboolean	classic = vid_colors.value == 8;
+	int				light, i, c, share, rgb[3];
+	const byte		*from, *row;
+	static byte		glows[256];
+	static qboolean	known;
+
+	if (!host_basepal || !host_colormap)
+		return;
+	for (i=0 ; i<256 && !known ; i++)
+	{
+		glows[i] = true;
+		for (light=0 ; light<VID_GRADES ; light++)
+			if (host_colormap[light*256 + i] != host_colormap[i])
+				glows[i] = false;
+	}
+	known = true;
+
+	for (light=0 ; light<256 ; light++)
+	{
+		row = host_colormap + (light >> 2) * 256;
+		// (the middle of four steps of brightness is one of id's)
+		share = 507 - 2*light;
+		if (share > 504)
+			share = 504;
+		if (share < 0)
+			share = 0;
+		for (i=0 ; i<256 ; i++)
+		{
+			from = host_basepal + 3*i;
+			if (light == DOT_UNLIT (0))
+				for (c=0 ; c<3 ; c++)
+					rgb[c] = from[c];
+			else if (classic || glows[i])
+				for (c=0 ; c<3 ; c++)
+					rgb[c] = host_basepal[3*row[i] + c];
+			else
+				for (c=0 ; c<3 ; c++)
+				{
+					rgb[c] = (from[c] * share + 126) / 252;
+					if (rgb[c] > 255)
+						rgb[c] = 255;
+				}
+			vid_dotcolors[i << 8 | light] = 0xff000000u | vid_becomes[0][rgb[0]] << 16
+				| vid_becomes[1][rgb[1]] << 8 | vid_becomes[2][rgb[2]];
+		}
+	}
+	colors_set = vid_colors.value;
+	rv_set_colours (vid_dotcolors);
+}
+
+void VID_ShiftColors (byte becomes[3][256])
+{
+	memcpy (vid_becomes, becomes, sizeof(vid_becomes));
 }
 
 void VID_SetPalette (unsigned char *palette)
@@ -153,7 +247,7 @@ void VID_SetPalette (unsigned char *palette)
 		memcpy (vid_current_palette, palette, 768);
 	for (i = 0; i < 256; i++)
 		d_8to24table[i] = palette[i*3] << 16 | palette[i*3+1] << 8 | palette[i*3+2];
-	rv_set_palette (palette);
+	VID_MakeColors ();
 }
 
 void VID_ShiftPalette (unsigned char *palette)
@@ -165,6 +259,10 @@ int VID_SetMode (int modenum, unsigned char *palette)
 {
 	int		bsize, zsize, tsize, w, h;
 
+	// a wide mode saved on a screen of the other shape: this one's (1920x1200 for
+	// 1920x1080: they are in pairs)
+	if (modenum >= FIRST_WIDE && modenum < NUM_MODES && !VID_ModeFits (modenum))
+		modenum = FIRST_WIDE + ((modenum - FIRST_WIDE) ^ 1);
 	if (modenum < 0 || modenum >= NUM_MODES || !VID_ModeFits (modenum))
 	{
 		Con_Printf ("Video mode %d isn't available on this screen\n", modenum);
@@ -187,7 +285,8 @@ int VID_SetMode (int modenum, unsigned char *palette)
 	vid.width = vid.conwidth = w;
 	vid.height = vid.conheight = h;
 	vid.rowbytes = vid.conrowbytes = w;
-	vid.aspect = ((float)vid.height / (float)vid.width) * (320.0 / 240.0);
+	// (the shape of a pixel: square, but for 320x200 and 640x400)
+	vid.aspect = modenum >= FIRST_WIDE ? 1 : ((float)vid.height / (float)vid.width) * (320.0 / 240.0);
 	vid.colormap = (pixel_t *) host_colormap;
 	vid.fullbright = 256 - LittleLong (*((int *)vid.colormap + 2048));
 	vid.numpages = 1;
@@ -203,13 +302,13 @@ int VID_SetMode (int modenum, unsigned char *palette)
 		d_pzbuffer = NULL;
 		vid_surfcache = NULL;
 	}
-	bsize = vid.rowbytes * vid.height;
+	bsize = vid.rowbytes * vid.height * sizeof(dot_t);
 	tsize = D_SurfaceCacheForRes (vid.width, vid.height);
 	zsize = vid.width * vid.height * sizeof(*d_pzbuffer);
 	VID_highhunkmark = Hunk_HighMark ();
 	d_pzbuffer = Hunk_HighAllocName (bsize + tsize + zsize, "video");
 	vid_surfcache = ((byte *)d_pzbuffer) + zsize;
-	vid.conbuffer = vid.buffer = (pixel_t *)(((byte *)d_pzbuffer) + zsize + tsize);
+	vid.conbuffer = vid.buffer = (dot_t *)(((byte *)d_pzbuffer) + zsize + tsize);
 	D_InitCaches (vid_surfcache, tsize);
 
 	// the 2D canvas (menus, HUD, console: scr_scale, draw.c) for this size
@@ -224,7 +323,7 @@ int VID_SetMode (int modenum, unsigned char *palette)
 void VID_Init (unsigned char *palette)
 {
 	rv_config	cfg;
-	int			i, m;
+	int			i, m, chosen;
 	char		*e;
 
 	if (video_up)
@@ -233,6 +332,9 @@ void VID_Init (unsigned char *palette)
 	Cvar_RegisterVariable (&vid_mode);
 	Cvar_RegisterVariable (&_vid_default_mode);
 	Cvar_RegisterVariable (&vid_vsync);
+	Cvar_RegisterVariable (&vid_colors);
+	for (i = 0; i < 256; i++)
+		vid_becomes[0][i] = vid_becomes[1][i] = vid_becomes[2][i] = i;
 
 	// the starting mode: -mode N, RQUAKE_VIDMODE, or 800x600 (config.cfg's
 	// vid_mode then takes over, once it has been read)
@@ -243,6 +345,7 @@ void VID_Init (unsigned char *palette)
 		m = Q_atoi (com_argv[COM_CheckParm ("-mode") + 1]);
 	if (m < 0 || m >= NUM_MODES)
 		m = DEFAULT_MODE;
+	chosen = ((e = getenv ("RQUAKE_VIDMODE")) && *e) || COM_CheckParm ("-mode");
 
 	// (RQUAKE_FIT: 4:3 at the screen's full height by default; "native"
 	// is the 1:1 performance test bed)
@@ -264,6 +367,11 @@ void VID_Init (unsigned char *palette)
 			;
 		rv_resize (vid_modes[m].width, vid_modes[m].height, -1);
 	}
+	// nothing chosen: all of the screen, at an exact 2x
+	for (i = FIRST_WIDE; i < NUM_MODES && !chosen; i++)
+		if (vid_modes[i].width * 2 == display.log_w && vid_modes[i].height * 2 == display.log_h
+			&& rv_resize (vid_modes[i].width, vid_modes[i].height, -1) == 0)
+			m = i;
 	current_mode = -1;
 	VID_SetMode (m, palette);
 	current_mode = m;
@@ -283,6 +391,7 @@ void VID_Shutdown (void)
 {
 	if (!video_up)
 		return;
+	Slow_Write ();
 	rst_stop ();
 	rv_set_overlay (NULL, 0, 0);
 	rv_shutdown ();
@@ -324,7 +433,9 @@ void VID_Update (vrect_t *rects)
 		const uint32_t	*panel = rst_panel (&w, &h);
 		rv_set_overlay (panel, w, h);
 	}
+	Slow_Enter (SLOW_SCREEN);
 	rv_present (vid.buffer);
+	Slow_Frame ();
 	rst_frame ();
 
 	// (the mouse's rate is measured, and never quite the same)
@@ -338,6 +449,11 @@ void VID_Update (vrect_t *rects)
 	{
 		vsync_set = vid_vsync.value;
 		rv_set_vsync (vsync_set != 0);
+		VID_StatsLines ();
+	}
+	if (vid_colors.value != colors_set)
+	{
+		VID_MakeColors ();
 		VID_StatsLines ();
 	}
 	if ((int)vid_mode.value != current_mode)
@@ -373,7 +489,7 @@ static int	vid_menu_cursor = -1;		// index into vid_modes
 static void VID_MenuDraw (void)
 {
 	qpic_t	*p;
-	int		i, row, y;
+	int		i, x, row[2] = {0, 0}, wide, y;
 	char	text[64];
 
 	p = Draw_CachePic ("gfx/vidmodes.lmp");
@@ -386,24 +502,32 @@ static void VID_MenuDraw (void)
 	M_Print (16, y, "        Screen:");
 	sprintf (text, "%dx%d %dHz", display.phys_w, display.phys_h, display.refresh_hz);
 	M_PrintWhite (16 + 16 * 8, y, text);
-	y += 16;
+	y += 12;
 
-	row = 0;
+	// two columns: 4:3, and the screen's own shape
+	M_Print (32, y, "4:3");
+	for (i = FIRST_WIDE; i < NUM_MODES && !VID_ModeFits (i); i++)
+		;
+	if (i < NUM_MODES)
+		M_Print (192, y, "Widescreen");
+	y += 12;
 	for (i = 0; i < NUM_MODES; i++)
 	{
 		if (!VID_ModeFits (i))
 			continue;
+		wide = i >= FIRST_WIDE;
+		x = wide ? 192 : 32;
 		sprintf (text, "%4d x %-4d%s", vid_modes[i].width, vid_modes[i].height,
-				 vid_modes[i].height * 4 != vid_modes[i].width * 3 ? " (tall pixels)" : "");
+				 !wide && vid_modes[i].height * 4 != vid_modes[i].width * 3 ? " tall" : "");
 		if (i == current_mode)
-			M_PrintWhite (64, y + row * 8, text);
+			M_PrintWhite (x, y + row[wide] * 8, text);
 		else
-			M_Print (64, y + row * 8, text);
+			M_Print (x, y + row[wide] * 8, text);
 		if (i == vid_menu_cursor)
-			M_DrawCharacter (48, y + row * 8, 12 + ((int)(realtime * 4) & 1));
-		row++;
+			M_DrawCharacter (x - 16, y + row[wide] * 8, 12 + ((int)(realtime * 4) & 1));
+		row[wide]++;
 	}
-	y += row * 8 + 8;
+	y += (row[0] > row[1] ? row[0] : row[1]) * 8 + 4;
 	// the 2D scale (scr_scale): menus, status bar, console, messages
 	if (scr_scale.value <= 0)
 		sprintf (text, "Auto (%dx)", draw_scale);
@@ -411,16 +535,19 @@ static void VID_MenuDraw (void)
 		sprintf (text, "%dx", draw_scale);
 	M_Print (16, y, "  Menus & HUD:");
 	M_PrintWhite (16 + 15 * 8, y, text);
+	y += 8;
+	M_Print (16, y, "       Colors:");
+	M_PrintWhite (16 + 15 * 8, y, vid_colors.value == 8 ? "Classic (256)" : "32-bit");
 	y += 12;
 	M_Print (16, y, "Enter: switch to the mode");
 	// how the current mode is put on the screen
 	if (display.img_w == (int)vid.width && display.img_h == (int)vid.height)
-		sprintf (text, "Shown 1:1 (RQUAKE_FIT)");
+		sprintf (text, "Shown 1:1");
 	else
 		sprintf (text, "Shown at %dx%d, %s", display.img_w, display.img_h,
 				 display.filtered ? "smoothed" : "exact");
 	M_Print (16, y + 8, text);
-	M_Print (16, y + 16, "Left/Right: menus & HUD size");
+	M_Print (16, y + 16, "Left/Right: HUD size   C: colors");
 }
 
 static void VID_MenuKey (int key)
@@ -457,6 +584,11 @@ static void VID_MenuKey (int key)
 	case K_ENTER:
 		S_LocalSound ("misc/menu1.wav");
 		Cvar_SetValue ("vid_mode", (float)vid_menu_cursor);	// (VID_Update)
+		break;
+
+	case 'c':
+		S_LocalSound ("misc/menu3.wav");
+		Cvar_SetValue ("vid_colors", vid_colors.value == 8 ? 32 : 8);	// (VID_Update)
 		break;
 
 	case K_LEFTARROW:		// menus & HUD: Auto, 1x .. the largest

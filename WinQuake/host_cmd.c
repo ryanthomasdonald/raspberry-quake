@@ -590,6 +590,7 @@ void Host_Loadgame_f (void)
 //	SCR_BeginLoadingPlaque ();
 
 	Con_Printf ("Loading game from %s...\n", name);
+	Sys_FinishWrite (name);
 	f = fopen (name, "r");
 	if (!f)
 	{
@@ -774,6 +775,7 @@ int LoadGamestate(char *level, char *startspot)
 	sprintf (name, "%s/%s.gip", com_gamedir, level);
 	
 	Con_Printf ("Loading game from %s...\n", name);
+	Sys_FinishWrite (name);
 	f = fopen (name, "r");
 	if (!f)
 	{

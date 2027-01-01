@@ -1,0 +1,47 @@
+/* font.h - the stats panel's font (the same as the Pi game hub's, pi-5-pc):
+ * "Bespoke 5x5" by the project's author. Made from font.txt by font.py: change it there. */
+#ifndef RQUAKE_FONT_H
+#define RQUAKE_FONT_H
+
+#include <ctype.h>
+#include <stdint.h>
+
+#define FONT_UP 5       /* rows on the line... */
+#define FONT_ROWS 7     /* ...and with those below it */
+#define FONT_SPACE 1    /* columns between letters */
+#define FONT_DEG "\x01" /* the degree sign, in text */
+
+/* Its width, and a byte for each row: the columns from bit 7 on. */
+typedef struct { uint8_t w, row[FONT_ROWS]; } font_glyph;
+
+static const font_glyph FONT[] = {      /* ASCII 32 to 126 */
+@TABLE@
+};
+
+/* As it is written, upper and lower case. (A character of several bytes, UTF-8, gets one sign
+ * for "any other": the rest of it has no width.) */
+static inline const font_glyph *font_typed(char ch)
+{
+    static const font_glyph nothing = { 0, { 0 } };
+    unsigned char c = (unsigned char)ch;
+    return (c & 0xC0) == 0x80 ? &nothing : c == 1 ? &FONT[95] : c >= 32 && c < 127 ? &FONT[c - 32] : &FONT[96];
+}
+/* In capitals, as the panel's texts are. */
+static inline const font_glyph *font_caps(char ch)
+{
+    return font_typed((char)(ch > 0 ? toupper((unsigned char)ch) : ch));
+}
+
+/* The width of a text, in the font's pixels. */
+static inline int font_width_of(const char *s, const font_glyph *(*get)(char))
+{
+    int w = 0;
+    for (; *s; s++)
+        if (get(*s)->w)
+            w += get(*s)->w + FONT_SPACE;
+    return w ? w - FONT_SPACE : 0;
+}
+static inline int font_width(const char *s) { return font_width_of(s, font_caps); }
+static inline int font_width_typed(const char *s) { return font_width_of(s, font_typed); }
+
+#endif

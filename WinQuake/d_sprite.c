@@ -34,11 +34,12 @@ static sspan_t	*sprite_spans;
 D_SpriteDrawSpans
 =====================
 */
-void D_SpriteDrawSpans (sspan_t *pspan)
+void D_SpriteDrawSpans (sspan_t *pspan, int numspans)
 {
 	int			count, spancount, izistep;
 	int			izi;
-	byte		*pbase, *pdest;
+	byte		*pbase;
+	dot_t		*pdest;
 	fixed16_t	s, t, snext, tnext, sstep, tstep;
 	float		sdivz, tdivz, zi, z, du, dv, spancountminus1;
 	float		sdivz8stepu, tdivz8stepu, zi8stepu;
@@ -57,15 +58,18 @@ void D_SpriteDrawSpans (sspan_t *pspan)
 // we count on FP exceptions being turned off to avoid range problems
 	izistep = (int)(d_zistepu * 0x8000 * 0x10000);
 
-	do
+	for ( ; numspans ; numspans--, pspan++)
 	{
-		pdest = (byte *)d_viewbuffer + (screenwidth * pspan->v) + pspan->u;
+		if (pspan->v < strip_top || pspan->v >= strip_bottom)
+			continue;	// RQUAKE: another core's
+
+		pdest = d_viewbuffer + (screenwidth * pspan->v) + pspan->u;
 		pz = d_pzbuffer + (d_zwidth * pspan->v) + pspan->u;
 
 		count = pspan->count;
 
 		if (count <= 0)
-			goto NextSpan;
+			continue;
 
 	// calculate the initial s/z, t/z, 1/z, s, and t and clamp
 		du = (float)pspan->u;
@@ -166,7 +170,7 @@ void D_SpriteDrawSpans (sspan_t *pspan)
 					if (*pz <= (izi >> 16))
 					{
 						*pz = izi >> 16;
-						*pdest = btemp;
+						*pdest = DOT_UNLIT (btemp);
 					}
 				}
 
@@ -182,10 +186,7 @@ void D_SpriteDrawSpans (sspan_t *pspan)
 
 		} while (count > 0);
 
-NextSpan:
-		pspan++;
-
-	} while (pspan->count != DS_SPAN_LIST_END);
+	}
 }
 
 #endif
@@ -437,6 +438,8 @@ void D_DrawSprite (void)
 	D_SpriteCalculateGradients ();
 	D_SpriteScanLeftEdge ();
 	D_SpriteScanRightEdge ();
-	D_SpriteDrawSpans (sprite_spans);
+	for (i=0 ; spans[i].count != DS_SPAN_LIST_END ; i++)
+		;
+	R_QueueSprite (spans, i);
 }
 

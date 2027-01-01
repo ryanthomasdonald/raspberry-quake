@@ -41,57 +41,63 @@ typedef struct {
 typedef struct {
 	int		isflattop;
 	int		numleftedges;
-	int		*pleftedgevert0;
-	int		*pleftedgevert1;
-	int		*pleftedgevert2;
+	int		leftedgevert0;		// RQUAKE: which of r_p (there is one for each core)
+	int		leftedgevert1;
+	int		leftedgevert2;
 	int		numrightedges;
-	int		*prightedgevert0;
-	int		*prightedgevert1;
-	int		*prightedgevert2;
+	int		rightedgevert0;
+	int		rightedgevert1;
+	int		rightedgevert2;
 } edgetable;
 
-int	r_p0[6], r_p1[6], r_p2[6];
+static PER_CORE int	r_p[3][6];
+#define r_p0	r_p[0]
+#define r_p1	r_p[1]
+#define r_p2	r_p[2]
 
-byte		*d_pcolormap;
+static PER_CORE int	d_flatlight;		// RQUAKE: of the small triangles's first corner
 
 int			d_aflatcolor;
-int			d_xdenom;
+static PER_CORE int	d_xdenom;
 
-edgetable	*pedgetable;
+static PER_CORE const edgetable	*pedgetable;
 
-edgetable	edgetables[12] = {
-	{0, 1, r_p0, r_p2, NULL, 2, r_p0, r_p1, r_p2 },
-	{0, 2, r_p1, r_p0, r_p2,   1, r_p1, r_p2, NULL},
-	{1, 1, r_p0, r_p2, NULL, 1, r_p1, r_p2, NULL},
-	{0, 1, r_p1, r_p0, NULL, 2, r_p1, r_p2, r_p0 },
-	{0, 2, r_p0, r_p2, r_p1,   1, r_p0, r_p1, NULL},
-	{0, 1, r_p2, r_p1, NULL, 1, r_p2, r_p0, NULL},
-	{0, 1, r_p2, r_p1, NULL, 2, r_p2, r_p0, r_p1 },
-	{0, 2, r_p2, r_p1, r_p0,   1, r_p2, r_p0, NULL},
-	{0, 1, r_p1, r_p0, NULL, 1, r_p1, r_p2, NULL},
-	{1, 1, r_p2, r_p1, NULL, 1, r_p0, r_p1, NULL},
-	{1, 1, r_p1, r_p0, NULL, 1, r_p2, r_p0, NULL},
-	{0, 1, r_p0, r_p2, NULL, 1, r_p0, r_p1, NULL},
+static const edgetable	edgetables[12] = {
+	{0, 1, 0, 2, 0, 2, 0, 1, 2 },
+	{0, 2, 1, 0, 2,   1, 1, 2, 0},
+	{1, 1, 0, 2, 0, 1, 1, 2, 0},
+	{0, 1, 1, 0, 0, 2, 1, 2, 0 },
+	{0, 2, 0, 2, 1,   1, 0, 1, 0},
+	{0, 1, 2, 1, 0, 1, 2, 0, 0},
+	{0, 1, 2, 1, 0, 2, 2, 0, 1 },
+	{0, 2, 2, 1, 0,   1, 2, 0, 0},
+	{0, 1, 1, 0, 0, 1, 1, 2, 0},
+	{1, 1, 2, 1, 0, 1, 0, 1, 0},
+	{1, 1, 1, 0, 0, 1, 2, 0, 0},
+	{0, 1, 0, 2, 0, 1, 0, 1, 0},
 };
 
 // FIXME: some of these can become statics
-int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
-int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
-int				r_zistepx, r_zistepy;
-int				d_aspancount, d_countextrastep;
+static PER_CORE int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
+static PER_CORE int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
+static PER_CORE int				r_zistepx, r_zistepy;
+static PER_CORE int				d_aspancount, d_countextrastep;
 
-spanpackage_t			*a_spans;
-spanpackage_t			*d_pedgespanpackage;
-static int				ystart;
-byte					*d_pdest, *d_ptex;
-short					*d_pz;
-int						d_sfrac, d_tfrac, d_light, d_zi;
-int						d_ptexextrastep, d_sfracextrastep;
-int						d_tfracextrastep, d_lightextrastep, d_pdestextrastep;
-int						d_lightbasestep, d_pdestbasestep, d_ptexbasestep;
-int						d_sfracbasestep, d_tfracbasestep;
-int						d_ziextrastep, d_zibasestep;
-int						d_pzextrastep, d_pzbasestep;
+static PER_CORE spanpackage_t			*a_spans;
+static PER_CORE spanpackage_t			*d_pedgespanpackage;
+static PER_CORE int						ystart;
+static PER_CORE dot_t					*d_pdest;
+static PER_CORE byte					*d_ptex;
+static PER_CORE short					*d_pz;
+static PER_CORE int						d_sfrac, d_tfrac, d_light, d_zi;
+static PER_CORE int						d_ptexextrastep, d_sfracextrastep;
+static PER_CORE int						d_tfracextrastep, d_lightextrastep, d_pdestextrastep;
+static PER_CORE int						d_lightbasestep, d_pdestbasestep, d_ptexbasestep;
+static PER_CORE int						d_sfracbasestep, d_tfracbasestep;
+static PER_CORE int						d_ziextrastep, d_zibasestep;
+static PER_CORE int						d_pzextrastep, d_pzbasestep;
+
+static PER_CORE int		a_firstline;	// of a_spans
 
 typedef struct {
 	int		quotient;
@@ -102,9 +108,8 @@ static adivtab_t	adivtab[32*32] = {
 #include "adivtab.h"
 };
 
-byte	*skintable[MAX_LBM_HEIGHT];
-int		skinwidth;
-byte	*skinstart;
+// (it was a table of rows, made anew for each skin)
+#define SKIN(s, t)	(((byte *)r_affinetridesc.pskin)[((t)>>16) * r_affinetridesc.skinwidth + ((s)>>16)])
 
 void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage);
 void D_PolysetCalcGradients (int skinwidth);
@@ -157,7 +162,8 @@ void D_PolysetDrawFinalVerts (finalvert_t *fv, int numverts)
 	// valid triangle coordinates for filling can include the bottom and
 	// right clip edges, due to the fill rule; these shouldn't be drawn
 		if ((fv->v[0] < r_refdef.vrectright) &&
-			(fv->v[1] < r_refdef.vrectbottom))
+			(fv->v[1] < r_refdef.vrectbottom) &&
+			fv->v[1] >= strip_top && fv->v[1] < strip_bottom)
 		{
 			z = fv->v[5]>>16;
 			zbuf = zspantable[fv->v[1]] + fv->v[0];
@@ -166,12 +172,20 @@ void D_PolysetDrawFinalVerts (finalvert_t *fv, int numverts)
 				int		pix;
 				
 				*zbuf = z;
-				pix = skintable[fv->v[3]>>16][fv->v[2]>>16];
-				pix = ((byte *)acolormap)[pix + (fv->v[4] & 0xFF00) ];
+				pix = SKIN (fv->v[2], fv->v[3]);
+				pix = DOT_LIT (acolormap[pix], fv->v[4]);
 				d_viewbuffer[d_scantable[fv->v[1]] + fv->v[0]] = pix;
 			}
 		}
 	}
+}
+
+
+// does a triangle with these lines touch this core's strip?
+static inline qboolean D_PolysetInStrip (int v0, int v1, int v2)
+{
+	return (v0 >= strip_top || v1 >= strip_top || v2 >= strip_top)
+		&& (v0 < strip_bottom || v1 < strip_bottom || v2 < strip_bottom);
 }
 
 
@@ -205,7 +219,10 @@ void D_DrawSubdiv (void)
 			continue;
 		}
 
-		d_pcolormap = &((byte *)acolormap)[index0->v[4] & 0xFF00];
+		if (!D_PolysetInStrip (index0->v[1], index1->v[1], index2->v[1]))
+			continue;
+
+		d_flatlight = index0->v[4];
 
 		if (ptri[i].facesfront)
 		{
@@ -213,24 +230,17 @@ void D_DrawSubdiv (void)
 		}
 		else
 		{
-			int		s0, s1, s2;
+			// (copies: the other cores read them too)
+			finalvert_t		v0 = *index0, v1 = *index1, v2 = *index2;
 
-			s0 = index0->v[2];
-			s1 = index1->v[2];
-			s2 = index2->v[2];
+			if (v0.flags & ALIAS_ONSEAM)
+				v0.v[2] += r_affinetridesc.seamfixupX16;
+			if (v1.flags & ALIAS_ONSEAM)
+				v1.v[2] += r_affinetridesc.seamfixupX16;
+			if (v2.flags & ALIAS_ONSEAM)
+				v2.v[2] += r_affinetridesc.seamfixupX16;
 
-			if (index0->flags & ALIAS_ONSEAM)
-				index0->v[2] += r_affinetridesc.seamfixupX16;
-			if (index1->flags & ALIAS_ONSEAM)
-				index1->v[2] += r_affinetridesc.seamfixupX16;
-			if (index2->flags & ALIAS_ONSEAM)
-				index2->v[2] += r_affinetridesc.seamfixupX16;
-
-			D_PolysetRecursiveTriangle(index0->v, index1->v, index2->v);
-
-			index0->v[2] = s0;
-			index1->v[2] = s1;
-			index2->v[2] = s2;
+			D_PolysetRecursiveTriangle(v0.v, v1.v, v2.v);
 		}
 	}
 }
@@ -262,7 +272,7 @@ void D_DrawNonSubdiv (void)
 				(index0->v[0]-index2->v[0]) -
 				(index0->v[0]-index1->v[0])*(index0->v[1]-index2->v[1]);
 
-		if (d_xdenom >= 0)
+		if (d_xdenom >= 0 || !D_PolysetInStrip (index0->v[1], index1->v[1], index2->v[1]))
 		{
 			continue;
 		}
@@ -369,6 +379,9 @@ split:
 		goto nodraw;
 
 
+	if (new[1] < strip_top || new[1] >= strip_bottom)
+		goto nodraw;
+
 	z = new[5]>>16;
 	zbuf = zspantable[new[1]] + new[0];
 	if (z >= *zbuf)
@@ -376,7 +389,7 @@ split:
 		int		pix;
 		
 		*zbuf = z;
-		pix = d_pcolormap[skintable[new[3]>>16][new[2]>>16]];
+		pix = DOT_LIT (acolormap[SKIN (new[2], new[3])], d_flatlight);
 		d_viewbuffer[d_scantable[new[1]] + new[0]] = pix;
 	}
 
@@ -387,28 +400,6 @@ nodraw:
 }
 
 #endif	// !id386
-
-
-/*
-================
-D_PolysetUpdateTables
-================
-*/
-void D_PolysetUpdateTables (void)
-{
-	int		i;
-	byte	*s;
-	
-	if (r_affinetridesc.skinwidth != skinwidth ||
-		r_affinetridesc.pskin != skinstart)
-	{
-		skinwidth = r_affinetridesc.skinwidth;
-		skinstart = r_affinetridesc.pskin;
-		s = skinstart;
-		for (i=0 ; i<MAX_LBM_HEIGHT ; i++, s+=skinwidth)
-			skintable[i] = s;
-	}
-}
 
 
 #if	!id386
@@ -614,29 +605,39 @@ D_PolysetDrawSpans8
 void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage)
 {
 	int		lcount;
-	byte	*lpdest;
+	dot_t	*lpdest;
 	byte	*lptex;
 	int		lsfrac, ltfrac;
 	int		llight;
 	int		lzi;
 	short	*lpz;
+	// (what is PER_CORE is a little further away)
+	int			line = a_firstline + (pspanpackage - a_spans);
+	int			aspancount = d_aspancount, error = errorterm;
+	const int	up = erroradjustup, down = erroradjustdown;
+	const int	extrastep = d_countextrastep, basestep = ubasestep;
+	const int	zistepx = r_zistepx, lstepx = r_lstepx, ststepx = a_ststepxwhole;
+	const int	sstepx = a_sstepxfrac, tstepx = a_tstepxfrac;
+	const int	skinwidth = r_affinetridesc.skinwidth;
+	const int	top = strip_top, bottom = strip_bottom;
+	const byte	*becomes = acolormap;
 
-	do
+	for ( ; pspanpackage->count != -999999 && line < bottom ; pspanpackage++, line++)
 	{
-		lcount = d_aspancount - pspanpackage->count;
+		lcount = aspancount - pspanpackage->count;
 
-		errorterm += erroradjustup;
-		if (errorterm >= 0)
+		error += up;
+		if (error >= 0)
 		{
-			d_aspancount += d_countextrastep;
-			errorterm -= erroradjustdown;
+			aspancount += extrastep;
+			error -= down;
 		}
 		else
 		{
-			d_aspancount += ubasestep;
+			aspancount += basestep;
 		}
 
-		if (lcount)
+		if (lcount && line >= top)
 		{
 			lpdest = pspanpackage->pdest;
 			lptex = pspanpackage->ptex;
@@ -650,29 +651,27 @@ void D_PolysetDrawSpans8 (spanpackage_t *pspanpackage)
 			{
 				if ((lzi >> 16) >= *lpz)
 				{
-					*lpdest = ((byte *)acolormap)[*lptex + (llight & 0xFF00)];
+					*lpdest = DOT_LIT (becomes[*lptex], llight);
 // gel mapping					*lpdest = gelmap[*lpdest];
 					*lpz = lzi >> 16;
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				lzi += zistepx;
 				lpz++;
-				llight += r_lstepx;
-				lptex += a_ststepxwhole;
-				lsfrac += a_sstepxfrac;
+				llight += lstepx;
+				lptex += ststepx;
+				lsfrac += sstepx;
 				lptex += lsfrac >> 16;
 				lsfrac &= 0xFFFF;
-				ltfrac += a_tstepxfrac;
+				ltfrac += tstepx;
 				if (ltfrac & 0x10000)
 				{
-					lptex += r_affinetridesc.skinwidth;
+					lptex += skinwidth;
 					ltfrac &= 0xFFFF;
 				}
 			} while (--lcount);
 		}
-
-		pspanpackage++;
-	} while (pspanpackage->count != -999999);
+	}
 }
 #endif	// !id386
 
@@ -693,7 +692,7 @@ void D_PolysetFillSpans8 (spanpackage_t *pspanpackage)
 	while (1)
 	{
 		int		lcount;
-		byte	*lpdest;
+		dot_t	*lpdest;
 
 		lcount = pspanpackage->count;
 
@@ -706,7 +705,7 @@ void D_PolysetFillSpans8 (spanpackage_t *pspanpackage)
 
 			do
 			{
-				*lpdest++ = color;
+				*lpdest++ = DOT_UNLIT (color);
 			} while (--lcount);
 		}
 
@@ -725,11 +724,11 @@ void D_RasterizeAliasPolySmooth (void)
 	int				*plefttop, *prighttop, *pleftbottom, *prightbottom;
 	int				working_lstepx, originalcount;
 
-	plefttop = pedgetable->pleftedgevert0;
-	prighttop = pedgetable->prightedgevert0;
+	plefttop = r_p[pedgetable->leftedgevert0];
+	prighttop = r_p[pedgetable->rightedgevert0];
 
-	pleftbottom = pedgetable->pleftedgevert1;
-	prightbottom = pedgetable->prightedgevert1;
+	pleftbottom = r_p[pedgetable->leftedgevert1];
+	prightbottom = r_p[pedgetable->rightedgevert1];
 
 	initialleftheight = pleftbottom[1] - plefttop[1];
 	initialrightheight = prightbottom[1] - prighttop[1];
@@ -750,6 +749,7 @@ void D_RasterizeAliasPolySmooth (void)
 	d_pedgespanpackage = a_spans;
 
 	ystart = plefttop[1];
+	a_firstline = ystart;
 	d_aspancount = plefttop[0] - prighttop[0];
 
 	d_ptex = (byte *)r_affinetridesc.pskin + (plefttop[2] >> 16) +
@@ -764,7 +764,7 @@ void D_RasterizeAliasPolySmooth (void)
 	d_light = plefttop[4];
 	d_zi = plefttop[5];
 
-	d_pdest = (byte *)d_viewbuffer +
+	d_pdest = d_viewbuffer +
 			ystart * screenwidth + plefttop[0];
 	d_pz = d_pzbuffer + ystart * d_zwidth + plefttop[0];
 
@@ -848,7 +848,7 @@ void D_RasterizeAliasPolySmooth (void)
 		int		height;
 
 		plefttop = pleftbottom;
-		pleftbottom = pedgetable->pleftedgevert2;
+		pleftbottom = r_p[pedgetable->leftedgevert2];
 
 		height = pleftbottom[1] - plefttop[1];
 
@@ -863,7 +863,7 @@ void D_RasterizeAliasPolySmooth (void)
 		d_light = plefttop[4];
 		d_zi = plefttop[5];
 
-		d_pdest = (byte *)d_viewbuffer + ystart * screenwidth + plefttop[0];
+		d_pdest = d_viewbuffer + ystart * screenwidth + plefttop[0];
 		d_pz = d_pzbuffer + ystart * d_zwidth + plefttop[0];
 
 		if (height == 1)
@@ -958,7 +958,7 @@ void D_RasterizeAliasPolySmooth (void)
 		d_aspancount = prightbottom[0] - prighttop[0];
 
 		prighttop = prightbottom;
-		prightbottom = pedgetable->prightedgevert2;
+		prightbottom = r_p[pedgetable->rightedgevert2];
 
 		height = prightbottom[1] - prighttop[1];
 

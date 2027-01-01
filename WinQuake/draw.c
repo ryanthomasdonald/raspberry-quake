@@ -140,6 +140,9 @@ qboolean Draw_UpdateScale (void)
 		max = 1;
 	want = (int)scr_scale.value;
 	s = (want <= 0 || want > max) ? max : want;
+	// RQUAKE: on the new sizes, the size they have on 800x600
+	if (want <= 0 && (vid.height > 960 || vid.width * 3 > vid.height * 4) && (vid.height + 150) / 300 < max)
+		s = (vid.height + 150) / 300 > 1 ? (vid.height + 150) / 300 : 1;
 	scale_set = scr_scale.value;
 	if (s == draw_scale && vid.conwidth == vid.width / s
 		&& vid.conheight == vid.height / s)
@@ -174,7 +177,8 @@ void Draw_Block (int x, int y, byte *src, int w, int h, int stride,
 				 int transparent, byte *translation)
 {
 	int		s = draw_scale, u, v, k, rx0, ry, rx;
-	byte	*dest, c;
+	dot_t	*dest;
+	byte	c;
 
 	for (v = 0; v < h; v++, src += stride)
 	{
@@ -196,7 +200,7 @@ void Draw_Block (int x, int y, byte *src, int w, int h, int stride,
 					c = translation[c];
 				for (rx = rx0; rx < rx0 + s; rx++)
 					if (rx >= 0 && rx < (int)vid.width)
-						dest[rx] = c;
+						dest[rx] = DOT_UNLIT (c);
 			}
 		}
 	}
@@ -380,7 +384,7 @@ void Draw_ConsoleBackground (int lines)
 
 	int				x, y, v;
 	byte			*src, *dest;
-	unsigned short	*pusdest;
+	dot_t			*pusdest;
 	int				f, fstep;
 	qpic_t			*conback;
 	char			ver[100];
@@ -407,58 +411,16 @@ void Draw_ConsoleBackground (int lines)
 	
 // draw the pic
 	lines = lines >= (int)vid.conheight ? conheight : lines * draw_scale;
-	if (r_pixbytes == 1)
-	{
-		dest = vid.conbuffer;
+	pusdest = vid.conbuffer;
 
-		for (y=0 ; y<lines ; y++, dest += vid.conrowbytes)
-		{
-			v = (conheight - lines + y)*200/conheight;
-			src = conback->data + v*320;
-			if (conwidth == 320)
-				memcpy (dest, src, conwidth);
-			else
-			{
-				f = 0;
-				fstep = 320*0x10000/conwidth;
-				for (x=0 ; x<conwidth ; x+=4)
-				{
-					dest[x] = src[f>>16];
-					f += fstep;
-					dest[x+1] = src[f>>16];
-					f += fstep;
-					dest[x+2] = src[f>>16];
-					f += fstep;
-					dest[x+3] = src[f>>16];
-					f += fstep;
-				}
-			}
-		}
-	}
-	else
+	for (y=0 ; y<lines ; y++, pusdest += vid.conrowbytes)
 	{
-		pusdest = (unsigned short *)vid.conbuffer;
-
-		for (y=0 ; y<lines ; y++, pusdest += (vid.conrowbytes >> 1))
-		{
-		// FIXME: pre-expand to native format?
-		// FIXME: does the endian switching go away in production?
-			v = (conheight - lines + y)*200/conheight;
-			src = conback->data + v*320;
-			f = 0;
-			fstep = 320*0x10000/conwidth;
-			for (x=0 ; x<conwidth ; x+=4)
-			{
-				pusdest[x] = d_8to16table[src[f>>16]];
-				f += fstep;
-				pusdest[x+1] = d_8to16table[src[f>>16]];
-				f += fstep;
-				pusdest[x+2] = d_8to16table[src[f>>16]];
-				f += fstep;
-				pusdest[x+3] = d_8to16table[src[f>>16]];
-				f += fstep;
-			}
-		}
+		v = (conheight - lines + y)*200/conheight;
+		src = conback->data + v*320;
+		f = 0;
+		fstep = 320*0x10000/conwidth;
+		for (x=0 ; x<conwidth ; x++, f += fstep)
+			pusdest[x] = DOT_UNLIT (src[f>>16]);
 	}
 }
 
@@ -473,7 +435,7 @@ void R_DrawRect8 (vrect_t *prect, int rowbytes, byte *psrc,
 {
 	byte	t;
 	int		i, j, srcdelta, destdelta;
-	byte	*pdest;
+	dot_t	*pdest;
 
 	pdest = vid.buffer + (prect->y * vid.rowbytes) + prect->x;
 
@@ -489,7 +451,7 @@ void R_DrawRect8 (vrect_t *prect, int rowbytes, byte *psrc,
 				t = *psrc;
 				if (t != TRANSPARENT_COLOR)
 				{
-					*pdest = t;
+					*pdest = DOT_UNLIT (t);
 				}
 
 				psrc++;
@@ -504,67 +466,10 @@ void R_DrawRect8 (vrect_t *prect, int rowbytes, byte *psrc,
 	{
 		for (i=0 ; i<prect->height ; i++)
 		{
-			memcpy (pdest, psrc, prect->width);
+			for (j=0 ; j<prect->width ; j++)
+				pdest[j] = DOT_UNLIT (psrc[j]);
 			psrc += rowbytes;
 			pdest += vid.rowbytes;
-		}
-	}
-}
-
-
-/*
-==============
-R_DrawRect16
-==============
-*/
-void R_DrawRect16 (vrect_t *prect, int rowbytes, byte *psrc,
-	int transparent)
-{
-	byte			t;
-	int				i, j, srcdelta, destdelta;
-	unsigned short	*pdest;
-
-// FIXME: would it be better to pre-expand native-format versions?
-
-	pdest = (unsigned short *)vid.buffer +
-			(prect->y * (vid.rowbytes >> 1)) + prect->x;
-
-	srcdelta = rowbytes - prect->width;
-	destdelta = (vid.rowbytes >> 1) - prect->width;
-
-	if (transparent)
-	{
-		for (i=0 ; i<prect->height ; i++)
-		{
-			for (j=0 ; j<prect->width ; j++)
-			{
-				t = *psrc;
-				if (t != TRANSPARENT_COLOR)
-				{
-					*pdest = d_8to16table[t];
-				}
-
-				psrc++;
-				pdest++;
-			}
-
-			psrc += srcdelta;
-			pdest += destdelta;
-		}
-	}
-	else
-	{
-		for (i=0 ; i<prect->height ; i++)
-		{
-			for (j=0 ; j<prect->width ; j++)
-			{
-				*pdest = d_8to16table[*psrc];
-				psrc++;
-				pdest++;
-			}
-
-			psrc += srcdelta;
-			pdest += destdelta;
 		}
 	}
 }
@@ -622,14 +527,7 @@ static void Draw_TileClearReal (int x, int y, int w, int h)
 			psrc = r_rectdesc.ptexbytes +
 					(tileoffsety * r_rectdesc.rowbytes) + tileoffsetx;
 
-			if (r_pixbytes == 1)
-			{
-				R_DrawRect8 (&vr, r_rectdesc.rowbytes, psrc, 0);
-			}
-			else
-			{
-				R_DrawRect16 (&vr, r_rectdesc.rowbytes, psrc, 0);
-			}
+			R_DrawRect8 (&vr, r_rectdesc.rowbytes, psrc, 0);
 
 			vr.x += vr.width;
 			width -= vr.width;
@@ -664,8 +562,8 @@ void Draw_Fill (int x, int y, int w, int h, int c)
 	if (x1 > (int)vid.width) x1 = vid.width;
 	if (y1 > (int)vid.height) y1 = vid.height;
 	for (v = y0; v < y1; v++)
-		if (x1 > x0)
-			memset (vid.buffer + v * vid.rowbytes + x0, c, x1 - x0);
+		for (x = x0; x < x1; x++)
+			vid.buffer[v * vid.rowbytes + x] = DOT_UNLIT (c);
 }
 //=============================================================================
 
@@ -677,25 +575,34 @@ Draw_FadeScreen
 */
 void Draw_FadeScreen (void)
 {
-	int			x,y;
-	byte		*pbuf;
+	int			x, y;
+	dot_t		*pbuf;
+	const int	width = vid.width, height = vid.height;
+	const uint64_t	black = 0x0001000100010001ull * DOT_UNLIT (0);
+	uint64_t	four, keep;
 
 	VID_UnlockBuffer ();
 	S_ExtraUpdate ();
 	VID_LockBuffer ();
 
-	for (y=0 ; y<vid.height ; y++)
+	// RQUAKE: four pixels at a time (at HD it took longer than all of the world).
+	// Of four pixels one stays: the first in even lines, the third in odd ones
+	for (y=0 ; y<height ; y++)
 	{
-		int	t;
+		const int	t = (y & 1) << 1;
 
-		pbuf = (byte *)(vid.buffer + vid.rowbytes*y);
-		t = (y & 1) << 1;
+		pbuf = vid.buffer + vid.rowbytes*y;
+		keep = 0xFFFFull << (16 * t);
 
-		for (x=0 ; x<vid.width ; x++)
+		for (x=0 ; x + 4 <= width ; x += 4)
 		{
-			if ((x & 3) != t)
-				pbuf[x] = 0;
+			memcpy (&four, pbuf + x, 8);
+			four = (four & keep) | (black & ~keep);
+			memcpy (pbuf + x, &four, 8);
 		}
+		for ( ; x<width ; x++)
+			if ((x & 3) != t)
+				pbuf[x] = DOT_UNLIT (0);
 	}
 
 	VID_UnlockBuffer ();

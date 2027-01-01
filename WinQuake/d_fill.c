@@ -30,8 +30,7 @@ D_FillRect
 void D_FillRect (vrect_t *rect, int color)
 {
 	int				rx, ry, rwidth, rheight;
-	unsigned char	*dest;
-	unsigned		*ldest;
+	dot_t			*dest;
 
 	rx = rect->x;
 	ry = rect->y;
@@ -56,33 +55,8 @@ void D_FillRect (vrect_t *rect, int color)
 	if (rwidth < 1 || rheight < 1)
 		return;
 
-	dest = ((byte *)vid.buffer + ry*vid.rowbytes + rx);
-
-	if (((rwidth & 0x03) == 0) && (((long)dest & 0x03) == 0))
-	{
-	// faster aligned dword clear
-		ldest = (unsigned *)dest;
-		color += color << 16;
-
-		rwidth >>= 2;
-		color += color << 8;
-
-		for (ry=0 ; ry<rheight ; ry++)
-		{
-			for (rx=0 ; rx<rwidth ; rx++)
-				ldest[rx] = color;
-			ldest = (unsigned *)((byte*)ldest + vid.rowbytes);
-		}
-	}
-	else
-	{
-	// slower byte-by-byte clear for unaligned cases
-		for (ry=0 ; ry<rheight ; ry++)
-		{
-			for (rx=0 ; rx<rwidth ; rx++)
-				dest[rx] = color;
-			dest += vid.rowbytes;
-		}
-	}
+	dest = vid.buffer + ry*vid.rowbytes + rx;
+	for (ry=0 ; ry<rheight ; ry++, dest += vid.rowbytes)
+		for (rx=0 ; rx<rwidth ; rx++)
+			dest[rx] = DOT_UNLIT (color);
 }
-
