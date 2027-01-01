@@ -26,7 +26,7 @@ static int	miplevel;
 
 float		scale_for_mip;
 int			screenwidth;
-int			ubasestep, errorterm, erroradjustup, erroradjustdown;
+PER_CORE int			ubasestep, errorterm, erroradjustup, erroradjustdown;
 int			vstartscan;
 
 // FIXME: should go away
@@ -74,43 +74,23 @@ int D_MipLevelForScale (float scale)
 
 /*
 ==============
-D_DrawSolidSurface
+D_DrawSolidSpans
 ==============
 */
 
 // FIXME: clean this up
 
-void D_DrawSolidSurface (surf_t *surf, int color)
+void D_DrawSolidSpans (espan_t *span, int color)
 {
-	espan_t	*span;
-	byte	*pdest;
-	int		u, u2, pix;
-	
-	pix = (color<<24) | (color<<16) | (color<<8) | color;
-	for (span=surf->spans ; span ; span=span->pnext)
+	dot_t		*pdest;
+	int			i;
+	const dot_t	pix = DOT_UNLIT (color);
+
+	for ( ; span ; span=span->pnext)
 	{
-		pdest = (byte *)d_viewbuffer + screenwidth*span->v;
-		u = span->u;
-		u2 = span->u + span->count - 1;
-		((byte *)pdest)[u] = pix;
-
-		if (u2 - u < 8)
-		{
-			for (u++ ; u <= u2 ; u++)
-				((byte *)pdest)[u] = pix;
-		}
-		else
-		{
-			for (u++ ; u & 3 ; u++)
-				((byte *)pdest)[u] = pix;
-
-			u2 -= 4;
-			for ( ; u <= u2 ; u+=4)
-				*(int *)((byte *)pdest + u) = pix;
-			u2 += 4;
-			for ( ; u <= u2 ; u++)
-				((byte *)pdest)[u] = pix;
-		}
+		pdest = d_viewbuffer + screenwidth*span->v + span->u;
+		for (i=0 ; i<span->count ; i++)
+			pdest[i] = pix;
 	}
 }
 
@@ -169,6 +149,8 @@ void D_CalcGradients (msurface_t *pface)
 /*
 ==============
 D_DrawSurfaces
+
+RQUAKE: queues them (r_jobs.c). Their spans are used up
 ==============
 */
 void D_DrawSurfaces (void)
@@ -195,8 +177,7 @@ void D_DrawSurfaces (void)
 			d_zistepv = s->d_zistepv;
 			d_ziorigin = s->d_ziorigin;
 
-			D_DrawSolidSurface (s, (int)(intptr_t)s->data & 0xFF);
-			D_DrawZSpans (s->spans);
+			R_QueueSpans (DRAW_SOLID, (int)(intptr_t)s->data & 0xFF, s->spans);
 		}
 	}
 	else
@@ -219,8 +200,7 @@ void D_DrawSurfaces (void)
 					R_MakeSky ();
 				}
 
-				D_DrawSkyScans8 (s->spans);
-				D_DrawZSpans (s->spans);
+				R_QueueSpans (DRAW_SKY, 0, s->spans);
 			}
 			else if (s->flags & SURF_DRAWBACKGROUND)
 			{
@@ -230,8 +210,7 @@ void D_DrawSurfaces (void)
 				d_zistepv = 0;
 				d_ziorigin = -0.9;
 
-				D_DrawSolidSurface (s, (int)r_clearcolor.value & 0xFF);
-				D_DrawZSpans (s->spans);
+				R_QueueSpans (DRAW_SOLID, (int)r_clearcolor.value & 0xFF, s->spans);
 			}
 			else if (s->flags & SURF_DRAWTURB)
 			{
@@ -257,8 +236,7 @@ void D_DrawSurfaces (void)
 				}
 
 				D_CalcGradients (pface);
-				Turbulent8 (s->spans);
-				D_DrawZSpans (s->spans);
+				R_QueueSpans (DRAW_WATER, 0, s->spans);
 
 				if (s->insubmodel)
 				{
@@ -304,9 +282,7 @@ void D_DrawSurfaces (void)
 
 				D_CalcGradients (pface);
 
-				(*d_drawspans) (s->spans);
-
-				D_DrawZSpans (s->spans);
+				R_QueueSpans (DRAW_WALL, 0, s->spans);
 
 				if (s->insubmodel)
 				{

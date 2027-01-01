@@ -652,7 +652,23 @@ void V_UpdatePalette (void)
 	force = V_CheckGamma ();
 	if (!new && !force)
 		return;
-			
+
+	// RQUAKE: the same (below) for every red, green and blue there can be
+	{
+		byte	becomes[3][256];
+		int		c, v;
+
+		for (c=0 ; c<3 ; c++)
+			for (i=0 ; i<256 ; i++)
+			{
+				v = i;
+				for (j=0 ; j<NUM_CSHIFTS ; j++)
+					v += (cl.cshifts[j].percent*(cl.cshifts[j].destcolor[c]-v))>>8;
+				becomes[c][i] = gammatable[v];
+			}
+		VID_ShiftColors (becomes);
+	}
+
 	basepal = host_basepal;
 	newpal = pal;
 	
@@ -952,7 +968,7 @@ void V_CalcRefdef (void)
 
 	view->model = cl.model_precache[cl.stats[STAT_WEAPON]];
 	view->frame = cl.stats[STAT_WEAPONFRAME];
-	view->colormap = vid.colormap;
+	view->colormap = r_samecolors;
 
 // set up the refresh position
 	VectorAdd (r_refdef.viewangles, cl.punchangle, r_refdef.viewangles);

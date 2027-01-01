@@ -243,6 +243,10 @@ static void SCR_CalcRefdef (void)
 		Cvar_Set ("fov","170");
 
 	r_refdef.fov_x = scr_fov.value;
+	// RQUAKE: "fov" is for a 4:3 picture. A wider one shows more at the sides, and
+	// as much above and below
+	r_refdef.fov_x = atan (tan (r_refdef.fov_x/360*M_PI) *
+				(vid.width * vid.aspect / vid.height) / (4.0/3.0)) * 360/M_PI;
 	r_refdef.fov_y = CalcFov (r_refdef.fov_x, r_refdef.vrect.width, r_refdef.vrect.height);
 
 // intermission is always full screen	
@@ -545,14 +549,14 @@ typedef struct
 WritePCXfile 
 ============== 
 */ 
-void WritePCXfile (char *filename, byte *data, int width, int height,
-	int rowbytes, byte *palette) 
+void WritePCXfile (char *filename, dot_t *data, int width, int height,
+	int rowbytes) 
 {
-	int		i, j, length;
+	int		i, j, length, shift;
 	pcx_t	*pcx;
 	byte		*pack;
 	  
-	pcx = Hunk_TempAlloc (width*height*2+1000);
+	pcx = Hunk_TempAlloc (width*height*6+1000);
 	if (pcx == NULL)
 	{
 		Con_Printf("SCR_ScreenShot_f: not enough memory\n");
@@ -570,34 +574,24 @@ void WritePCXfile (char *filename, byte *data, int width, int height,
 	pcx->hres = LittleShort((short)width);
 	pcx->vres = LittleShort((short)height);
 	Q_memset (pcx->palette,0,sizeof(pcx->palette));
-	pcx->color_planes = 1;		// chunky image
+	pcx->color_planes = 3;		// RQUAKE: red, green and blue: a picture has more than 256 colours
 	pcx->bytes_per_line = LittleShort((short)width);
-	pcx->palette_type = LittleShort(2);		// not a grey scale
+	pcx->palette_type = LittleShort(1);		// not a grey scale
 	Q_memset (pcx->filler,0,sizeof(pcx->filler));
 
 // pack the image
 	pack = &pcx->data;
 	
-	for (i=0 ; i<height ; i++)
-	{
-		for (j=0 ; j<width ; j++)
-		{
-			if ( (*data & 0xc0) != 0xc0)
-				*pack++ = *data++;
-			else
+	for (i=0 ; i<height ; i++, data += rowbytes)
+		for (shift=16 ; shift>=0 ; shift-=8)
+			for (j=0 ; j<width ; j++)
 			{
-				*pack++ = 0xc1;
-				*pack++ = *data++;
-			}
-		}
+				byte	c = vid_dotcolors[data[j]] >> shift;
 
-		data += rowbytes - width;
-	}
-			
-// write the palette
-	*pack++ = 0x0c;	// palette ID byte
-	for (i=0 ; i<768 ; i++)
-		*pack++ = *palette++;
+				if ((c & 0xc0) == 0xc0)
+					*pack++ = 0xc1;
+				*pack++ = c;
+			}
 		
 // write output file 
 	length = pack - (byte *)pcx;
@@ -642,8 +636,7 @@ void SCR_ScreenShot_f (void)
 	D_EnableBackBufferAccess ();	// enable direct drawing of console to back
 									//  buffer
 
-	WritePCXfile (pcxname, vid.buffer, vid.width, vid.height, vid.rowbytes,
-				  host_basepal);
+	WritePCXfile (pcxname, vid.buffer, vid.width, vid.height, vid.rowbytes);
 
 	D_DisableBackBufferAccess ();	// for adapters that can't stay mapped in
 									//  for linear writes all the time

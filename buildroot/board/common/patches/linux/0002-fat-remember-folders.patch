@@ -1,0 +1,25 @@
+FAT: remember a drive's folders when it is made read-only
+
+For Raspberry Quake, from the Pi game hub (not for upstream). The boot partition is writable only while something
+is saved. Each time it was made read-only again, the kernel threw away all it knew
+of its folders and tables, for file systems that keep some of it elsewhere. FAT
+doesn't. The next file a game opened, often the next level, then waited for the
+card, which reads a folder in many pieces of 512 bytes: always 15 ms or a multiple
+of it in Half-Life's slow-frames.txt.
+
+Signed-off-by: Raspberry Quake <rquake@localhost>
+---
+--- a/fs/super.c
++++ b/fs/super.c
+@@ -1098,8 +1098,10 @@
+ 	 * mappings. So If we try to mount readonly then copy the filesystem
+ 	 * from bdev, we could get stale data, so invalidate it to give a best
+ 	 * effort at coherency.
++	 * (Not FAT: its directories and tables are only in the buffer cache, and
++	 * they are slow to read again, in pieces of 512 bytes.)
+ 	 */
+-	if (remount_ro && sb->s_bdev)
++	if (remount_ro && sb->s_bdev && strcmp(sb->s_type->name, "vfat"))
+ 		invalidate_bdev(sb->s_bdev);
+ 	return 0;
+ 

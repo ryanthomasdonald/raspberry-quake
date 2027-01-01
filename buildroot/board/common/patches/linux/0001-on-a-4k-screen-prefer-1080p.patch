@@ -1,0 +1,94 @@
+drm: on a 4K screen, 1080p is the preferred mode
+
+For Raspberry Quake, from the Pi game hub (not for upstream): see drm_helper_prefer_hd().
+
+Signed-off-by: Raspberry Quake <rquake@localhost>
+---
+--- a/drivers/gpu/drm/drm_probe_helper.c
++++ b/drivers/gpu/drm/drm_probe_helper.c
+@@ -421,6 +421,60 @@
+ }
+ EXPORT_SYMBOL(drm_helper_probe_detect);
+ 
++/*
++ * Raspberry Quake: on a 4K screen, 1080p is the mode to use. The game is drawn by the CPU, in
++ * 1920x1200 at most, and four times the pixels to send would be of no use to them.
++ *
++ * The mode with exactly half the width and half the height, if the screen has it (1920x1080 for
++ * 3840x2160, 1920x1200 for 3840x2400), or else 1920x1080, takes the place of the preferred one.
++ * Whoever picks a mode by that (the text console, the menu, the games) then picks the same, and
++ * the screen doesn't have to change modes in between. The 4K modes stay in the list.
++ */
++
++/* What the screen says is its own mode, before those that can't be used are taken out */
++static void drm_helper_native_size(struct drm_connector *connector, int *w, int *h)
++{
++	struct drm_display_mode *mode;
++
++	*w = *h = 0;
++	list_for_each_entry(mode, &connector->probed_modes, head) {
++		if (mode->type & DRM_MODE_TYPE_PREFERRED) {
++			*w = mode->hdisplay;
++			*h = mode->vdisplay;
++			return;
++		}
++	}
++}
++
++static void drm_helper_prefer_hd(struct drm_connector *connector, int native_w, int native_h)
++{
++	struct drm_display_mode *mode, *hd = NULL;
++
++	if (native_w < 3840 || native_h < 2160)
++		return;
++
++	for (int pass = 0; pass < 2 && !hd; pass++) {
++		list_for_each_entry(mode, &connector->modes, head) {
++			if (mode->hdisplay != (pass ? 1920 : native_w / 2) ||
++			    mode->vdisplay != (pass ? 1080 : native_h / 2) ||
++			    mode->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN |
++					   DRM_MODE_FLAG_3D_MASK) ||
++			    drm_mode_vrefresh(mode) < 50)
++				continue;
++			if (!hd || abs(drm_mode_vrefresh(mode) - 60) < abs(drm_mode_vrefresh(hd) - 60))
++				hd = mode;
++		}
++	}
++	if (!hd)
++		return;
++
++	drm_dbg_kms(connector->dev, "[CONNECTOR:%d:%s] %dx%d screen: preferring " DRM_MODE_FMT "\n",
++		    connector->base.id, connector->name, native_w, native_h, DRM_MODE_ARG(hd));
++	list_for_each_entry(mode, &connector->modes, head)
++		mode->type &= ~DRM_MODE_TYPE_PREFERRED;
++	hd->type |= DRM_MODE_TYPE_PREFERRED;
++}
++
+ static int drm_helper_probe_get_modes(struct drm_connector *connector)
+ {
+ 	const struct drm_connector_helper_funcs *connector_funcs =
+@@ -565,7 +619,7 @@
+ {
+ 	struct drm_device *dev = connector->dev;
+ 	struct drm_display_mode *mode;
+-	int count = 0, ret;
++	int count = 0, ret, native_w = 0, native_h = 0;
+ 	enum drm_connector_status old_status;
+ 	struct drm_modeset_acquire_ctx ctx;
+ 
+@@ -664,6 +718,7 @@
+ 		if (connector->connector_type == DRM_MODE_CONNECTOR_DisplayPort)
+ 			drm_set_preferred_mode(connector, 640, 480);
+ 	}
++	drm_helper_native_size(connector, &native_w, &native_h);
+ 	count += drm_helper_probe_add_cmdline_mode(connector);
+ 	if (count != 0) {
+ 		ret = __drm_helper_update_and_validate(connector, maxX, maxY, &ctx);
+@@ -700,6 +755,7 @@
+ 	if (list_empty(&connector->modes))
+ 		return 0;
+ 
++	drm_helper_prefer_hd(connector, native_w, native_h);
+ 	drm_mode_sort(&connector->modes);
+ 
+ 	drm_dbg_kms(dev, "[CONNECTOR:%d:%s] probed modes:\n",

@@ -84,7 +84,7 @@ entity_t	*CL_EntityNum (int num)
 			Host_Error ("CL_EntityNum: %i is an invalid number",num);
 		while (cl.num_entities<=num)
 		{
-			cl_entities[cl.num_entities].colormap = vid.colormap;
+			cl_entities[cl.num_entities].colormap = r_samecolors;
 			cl.num_entities++;
 		}
 	}
@@ -407,7 +407,7 @@ if (bits&(1<<i))
 	else
 		i = ent->baseline.colormap;
 	if (!i)
-		ent->colormap = vid.colormap;
+		ent->colormap = r_samecolors;
 	else
 	{
 		if (i > cl.maxclients)
@@ -636,15 +636,14 @@ void CL_NewTranslation (int slot)
 	if (slot > cl.maxclients)
 		Sys_Error ("CL_NewTranslation: slot > cl.maxclients");
 	dest = cl.scores[slot].translations;
-	source = vid.colormap;
-	memcpy (dest, vid.colormap, sizeof(cl.scores[slot].translations));
+	source = r_samecolors;
+	memcpy (dest, r_samecolors, sizeof(cl.scores[slot].translations));
 	top = cl.scores[slot].colors & 0xf0;
 	bottom = (cl.scores[slot].colors &15)<<4;
 #ifdef GLQUAKE
 	R_TranslatePlayerSkin (slot);
 #endif
 
-	for (i=0 ; i<VID_GRADES ; i++, dest += 256, source+=256)
 	{
 		if (top < 128)	// the artists made some backwards ranges.  sigh.
 			memcpy (dest + TOP_RANGE, source + top, 16);
@@ -680,7 +679,7 @@ void CL_ParseStatic (void)
 // copy it to the current state
 	ent->model = cl.model_precache[ent->baseline.modelindex];
 	ent->frame = ent->baseline.frame;
-	ent->colormap = vid.colormap;
+	ent->colormap = r_samecolors;
 	ent->skinnum = ent->baseline.skin;
 	ent->effects = ent->baseline.effects;
 

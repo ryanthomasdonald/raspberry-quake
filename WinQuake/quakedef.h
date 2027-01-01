@@ -211,6 +211,8 @@ void	VID_UnlockBuffer (void);
 // Use for multiplayer testing only - VERY dangerous!!!
 // #define IDGODS
 
+#define PER_CORE	__thread	// RQUAKE: each core has its own (r_jobs.c)
+
 #include "common.h"
 #include "bspfile.h"
 #include "vid.h"

@@ -21,7 +21,7 @@
 
 /* Puts one frame on screen (runs on the presenter thread). `ov` is NULL or
  * ow x oh overlay pixels, as rs_set_overlay takes them. */
-typedef void (*pq_show_fn)(const uint8_t *src, const uint32_t pal[256],
+typedef void (*pq_show_fn)(const uint16_t *src, const uint32_t *pal,
                            const uint32_t *ov, int ow, int oh);
 
 /* Start the presenter for src_w x src_h frames. Returns 0, or -1 (then
@@ -31,7 +31,7 @@ int pq_running(void);
 
 /* Queue a frame (copied). Blocks while the presenter is still busy with
  * the frame before. */
-void pq_submit(const uint8_t *src, const uint32_t pal[256],
+void pq_submit(const uint16_t *src, const uint32_t *pal,
                const uint32_t *ov, int ow, int oh);
 
 /* Wait until the queued frame is on its way to the screen (the presenter

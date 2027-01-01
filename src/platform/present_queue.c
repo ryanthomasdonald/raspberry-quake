@@ -17,8 +17,8 @@ static struct {
     int busy;                   /* a frame queued or being shown */
     pq_show_fn show;
     size_t n;                   /* bytes per frame */
-    uint8_t *src;
-    uint32_t pal[256];
+    uint16_t *src;
+    uint32_t pal[65536];
     uint32_t *ov;               /* the overlay's copy */
     size_t ov_cap;
     int ow, oh, has_ov;
@@ -57,7 +57,7 @@ int pq_start(pq_show_fn show, int src_w, int src_h)
     if (Q.started)
         return 0;
     Q.show = show;
-    Q.n = (size_t)src_w * (size_t)src_h;
+    Q.n = (size_t)src_w * (size_t)src_h * sizeof(*Q.src);
     Q.src = malloc(Q.n);
     if (!Q.src)
         return -1;
@@ -89,7 +89,7 @@ static void wait_idle(void)
     Q.waited += now_s() - t0;
 }
 
-void pq_submit(const uint8_t *src, const uint32_t pal[256],
+void pq_submit(const uint16_t *src, const uint32_t *pal,
                const uint32_t *ov, int ow, int oh)
 {
     pthread_mutex_lock(&Q.m);

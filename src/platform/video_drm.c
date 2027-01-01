@@ -41,7 +41,7 @@ static struct {
     int flip_pending;
     int vsync;
     rs_scaler sc;
-    uint32_t pal[256];
+    const uint32_t *pal;        /* RS_COLOURS of them */
     char conn_name[32];
     char monitor[16];           /* from the display's EDID */
     int modes;
@@ -51,7 +51,7 @@ static struct {
     int ow, oh;
 } V = { .fd = -1 };
 
-static void show_frame(const uint8_t *src, const uint32_t pal[256],
+static void show_frame(const uint16_t *src, const uint32_t *pal,
                        const uint32_t *ov, int ow, int oh);
 
 static const char *conn_type_name(uint32_t t)
@@ -277,6 +277,11 @@ static void destroy_buf(dumb_buf *b)
     memset(b, 0, sizeof(*b));
 }
 
+#define CHIP_ENV "RQUAKE_HW_SCALE"
+#define CHIP_WANTED 1
+#define CHIP_PIXEL uint16_t
+#include "drm_chip.h"
+
 int rv_init(const rv_config *cfg)
 {
     /* At boot the display driver may still be probing: on a Pi 4 the 3D
@@ -355,10 +360,8 @@ int rv_init(const rv_config *cfg)
     }
     V.back = 1;
     V.vsync = cfg->vsync;
+    chip_setup();
 
-    /* Greyscale until the game installs a real palette. */
-    for (int i = 0; i < 256; i++)
-        V.pal[i] = 0xff000000u | (uint32_t)i << 16 | (uint32_t)i << 8 | i;
     return 0;
 }
 
@@ -386,14 +389,13 @@ void rv_get_info(rv_info *info)
     info->preferred = (V.mode.type & DRM_MODE_TYPE_PREFERRED) != 0;
     info->modes = V.modes;
     info->vsync = V.vsync;
+    info->hardware = CHIP.on;
     snprintf(info->monitor, sizeof(info->monitor), "%s", V.monitor);
 }
 
-void rv_set_palette(const uint8_t rgb[768])
+void rv_set_colours(const uint32_t *colours)
 {
-    for (int i = 0; i < 256; i++)
-        V.pal[i] = 0xff000000u | (uint32_t)rgb[i * 3] << 16 |
-                   (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+    V.pal = colours;
 }
 
 static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec,
@@ -477,7 +479,7 @@ static void flip(dumb_buf *b);
 
 /* Buffered: one frame, on the presenter thread (the only thread that
  * touches the scanout buffers, the flips and the scaler meanwhile). */
-static void show_frame(const uint8_t *src, const uint32_t pal[256],
+static void show_frame(const uint16_t *src, const uint32_t *pal,
                        const uint32_t *ov, int ow, int oh)
 {
     wait_flip();
@@ -492,7 +494,7 @@ static void show_frame(const uint8_t *src, const uint32_t pal[256],
     flip(b);
 }
 
-void rv_present(const uint8_t *src)
+void rv_present(const uint16_t *src)
 {
     if (V.fd < 0)
         return;
@@ -506,12 +508,15 @@ void rv_present(const uint8_t *src)
     wait_flip();
     double t1 = now_s();
     dumb_buf *b = &V.buf[V.back];
-    rs_blit(&V.sc, b->map, b->pitch, src, V.pal);
+    const int chip = chip_present(src, NULL) == 0;
+    if (!chip)
+        rs_blit(&V.sc, b->map, b->pitch, src, V.pal);
     pthread_mutex_lock(&T_lock);
     T.wait_present += t1 - t0;
     T.scale += now_s() - t1;
     pthread_mutex_unlock(&T_lock);
-    flip(b);
+    if (!chip)
+        flip(b);
 }
 
 void rv_present32(const uint32_t *src)
@@ -520,6 +525,8 @@ void rv_present32(const uint32_t *src)
         return;
     pq_drain();         /* (buffered: the presenter's frame first) */
     wait_flip();
+    if (chip_present(NULL, src) == 0)
+        return;
     dumb_buf *b = &V.buf[V.back];
     rs_blit32(&V.sc, b->map, b->pitch, src);
     flip(b);
@@ -545,6 +552,7 @@ void rv_shutdown(void)
     pq_stop();
     V.buffered = 0;
     wait_flip();
+    chip_stop();
     if (V.saved_crtc) {
         drmModeSetCrtc(V.fd, V.saved_crtc->crtc_id, V.saved_crtc->buffer_id,
                        V.saved_crtc->x, V.saved_crtc->y, &V.conn_id, 1,
@@ -571,6 +579,7 @@ int rv_resize(int src_w, int src_h, int fit)
     pq_stop();                  /* (its frames are the old size) */
     V.buffered = 0;
     wait_flip();
+    chip_stop();
     rs_free(&V.sc);
     V.sc = n;
     V.fit = f;
@@ -580,6 +589,7 @@ int rv_resize(int src_w, int src_h, int fit)
         rs_clear(&V.sc, V.buf[i].map, V.buf[i].pitch, 0xff000000u);
     if (buffered)
         V.buffered = pq_start(show_frame, src_w, src_h) == 0;
+    chip_setup();
     return 0;
 }
 
@@ -588,5 +598,9 @@ void rv_set_vsync(int on)
     if (V.fd < 0)
         return;
     wait_flip();
+    if (!on)
+        chip_stop();            /* (it always waits for the screen) */
     V.vsync = on != 0;
+    if (on && !CHIP.on)
+        chip_setup();
 }

@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "r_local.h"
+#include "d_local.h"
 
 model_t	*loadmodel;
 char	loadname[32];	// for hunk tags
@@ -68,6 +69,10 @@ void *Mod_Extradata (model_t *mod)
 	r = Cache_Check (&mod->cache);
 	if (r)
 		return r;
+
+#ifndef GLQUAKE
+	R_FinishDrawing ();	// RQUAKE: it may take the place of one that is queued
+#endif
 
 	Mod_LoadModel (mod, true);
 	

@@ -23,7 +23,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdlib.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
@@ -190,10 +193,21 @@ Files
 ===============================================================================
 */
 
+// the thread that writes files, and what is written right away: one at a time
+static void Sys_Writable (int on)
+{
+	static pthread_mutex_t	lock = PTHREAD_MUTEX_INITIALIZER;
+
+	pthread_mutex_lock (&lock);
+	rb_writable (on);
+	pthread_mutex_unlock (&lock);
+}
+
 int Sys_FileTime (char *path)
 {
 	struct stat	buf;
 
+	Sys_FinishWrite (path);
 	if (stat (path, &buf) == -1)
 		return -1;
 	return buf.st_mtime;
@@ -205,9 +219,9 @@ void Sys_mkdir (char *path)
 
 	if (stat (path, &st) == 0)
 		return;
-	rb_writable (1);
+	Sys_Writable (1);
 	mkdir (path, 0777);
-	rb_writable (0);
+	Sys_Writable (0);
 }
 
 int Sys_FileOpenRead (char *path, int *handle)
@@ -215,6 +229,7 @@ int Sys_FileOpenRead (char *path, int *handle)
 	int			h;
 	struct stat	fileinfo;
 
+	Sys_FinishWrite (path);
 	h = open (path, O_RDONLY, 0666);
 	*handle = h;
 	if (h == -1)
@@ -233,11 +248,11 @@ int Sys_FileOpenWrite (char *path)
 {
 	int     handle;
 
-	rb_writable (1);
+	Sys_Writable (1);
 	handle = open (path, O_RDWR | O_CREAT | O_TRUNC, 0666);
 	if (handle == -1)
 	{
-		rb_writable (0);
+		Sys_Writable (0);
 		Sys_Error ("Error opening %s: %s", path, strerror (errno));
 	}
 	if (num_write_handles < MAX_WRITE_HANDLES)
@@ -260,7 +275,7 @@ void Sys_FileClose (int handle)
 			fsync (handle);
 			close (handle);
 			write_handles[i] = write_handles[--num_write_handles];
-			rb_writable (0);
+			Sys_Writable (0);
 			return;
 		}
 	close (handle);
@@ -282,35 +297,188 @@ static struct
 {
 	FILE	*f;
 	char	path[MAX_OSPATH];
+	char	*data;		// what was written so far
+	size_t	size;
 } fwrites[MAX_FWRITES];
+
+// The file at last: under another name, onto the card, and only then in its place
+static int Sys_WriteWhole (const char *path, const char *data, size_t size)
+{
+	char	tmp[MAX_OSPATH + 8];
+	size_t	at;
+	ssize_t	n;
+	int		h, ok = 0;
+
+	snprintf (tmp, sizeof(tmp), "%s.tmp", path);
+	Sys_Writable (1);
+	h = open (tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	if (h != -1)
+	{
+		for (at = 0; at < size; at += n)
+		{
+			n = write (h, data + at, size - at);
+			if (n <= 0)
+				break;
+		}
+		ok = at == size && fsync (h) == 0;
+		ok &= close (h) == 0;
+		ok = ok && rename (tmp, path) == 0;
+		if (!ok)
+			unlink (tmp);
+	}
+	Sys_Writable (0);
+	return ok;
+}
+
+#ifndef __EMSCRIPTEN__
+/*
+The card takes a tenth of a second for a savegame, and the game doesn't wait for
+it: a thread writes the files, one after the other. Who reads one of them again waits until it is
+there (Sys_FinishWrite), and so does the end of the program.
+*/
+typedef struct lwrite_s
+{
+	struct lwrite_s	*next;
+	char			path[MAX_OSPATH];
+	char			*data;
+	size_t			size;
+} lwrite_t;
+
+static struct
+{
+	pthread_mutex_t	lock;
+	pthread_cond_t	more, done;
+	lwrite_t		*first;		// stays in it until it is written
+	int				up;
+	char			failed[MAX_OSPATH];
+} later = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
+
+static void *Sys_WriteThread (void *unused)
+{
+	lwrite_t	*w;
+	int			ok;
+
+	(void)unused;
+	pthread_mutex_lock (&later.lock);
+	while (1)
+	{
+		while (!(w = later.first))
+			pthread_cond_wait (&later.more, &later.lock);
+		pthread_mutex_unlock (&later.lock);
+		ok = Sys_WriteWhole (w->path, w->data, w->size);
+		pthread_mutex_lock (&later.lock);
+		if (!ok)
+			memcpy (later.failed, w->path, sizeof(later.failed));
+		later.first = w->next;
+		free (w->data);
+		free (w);
+		pthread_cond_broadcast (&later.done);
+	}
+	return NULL;
+}
+
+// Waits until this file is written; or all of them, without a name
+void Sys_FinishWrite (const char *path)
+{
+	lwrite_t	*w;
+
+	pthread_mutex_lock (&later.lock);
+	while (1)
+	{
+		for (w = later.first; w; w = w->next)
+			if (!path || !strcasecmp (w->path, path))
+				break;
+		if (!w)
+			break;
+		pthread_cond_wait (&later.done, &later.lock);
+	}
+	pthread_mutex_unlock (&later.lock);
+}
+
+static void Sys_FinishAll (void)
+{
+	Sys_FinishWrite (NULL);
+}
+
+// What the thread couldn't write (once a frame)
+static void Sys_CheckWrites (void)
+{
+	char	path[MAX_OSPATH];
+
+	pthread_mutex_lock (&later.lock);
+	memcpy (path, later.failed, sizeof(path));
+	later.failed[0] = 0;
+	pthread_mutex_unlock (&later.lock);
+	if (path[0])
+		Con_Printf ("Couldn't write %s\n", path);
+}
+
+// data is the thread's from here on. 0: it can't
+static int Sys_WriteLater (const char *path, char *data, size_t size)
+{
+	lwrite_t	*w = calloc (1, sizeof(*w)), **last;
+	pthread_t	thread;
+
+	if (!w)
+		return 0;
+	snprintf (w->path, sizeof(w->path), "%s", path);
+	w->data = data;
+	w->size = size;
+	pthread_mutex_lock (&later.lock);
+	if (!later.up && pthread_create (&thread, NULL, Sys_WriteThread, NULL) == 0)
+	{
+		pthread_detach (thread);
+		atexit (Sys_FinishAll);
+		later.up = 1;
+	}
+	if (later.up)
+	{
+		for (last = &later.first; *last; last = &(*last)->next)
+			;
+		*last = w;
+		pthread_cond_signal (&later.more);
+	}
+	pthread_mutex_unlock (&later.lock);
+	if (!later.up)
+		free (w);
+	return later.up;
+}
+#else
+void Sys_FinishWrite (const char *path)
+{
+	(void)path;
+}
+
+static void Sys_CheckWrites (void)
+{
+}
+
+static int Sys_WriteLater (const char *path, char *data, size_t size)
+{
+	(void)path, (void)data, (void)size;
+	return 0;
+}
+#endif
 
 FILE *Sys_FOpenWrite (char *path, char *mode)
 {
-	char	tmp[MAX_OSPATH + 8];
-	FILE	*f;
 	int		i;
 
+	(void)mode;
 	for (i = 0; i < MAX_FWRITES; i++)
 		if (!fwrites[i].f)
 			break;
 	if (i == MAX_FWRITES)
 		return NULL;
-	snprintf (tmp, sizeof(tmp), "%s.tmp", path);
-	rb_writable (1);
-	f = fopen (tmp, mode);
-	if (!f)
-	{
-		rb_writable (0);
-		return NULL;
-	}
-	fwrites[i].f = f;
+	fwrites[i].data = NULL;
+	fwrites[i].size = 0;
+	fwrites[i].f = open_memstream (&fwrites[i].data, &fwrites[i].size);
 	snprintf (fwrites[i].path, sizeof(fwrites[i].path), "%s", path);
-	return f;
+	return fwrites[i].f;
 }
 
 void Sys_FCloseWrite (FILE *f)
 {
-	char	tmp[MAX_OSPATH + 8];
 	int		i, ok;
 
 	for (i = 0; i < MAX_FWRITES; i++)
@@ -321,16 +489,15 @@ void Sys_FCloseWrite (FILE *f)
 		fclose (f);
 		return;
 	}
-	ok = fflush (f) == 0 && fsync (fileno (f)) == 0;
+	ok = !ferror (f);
 	ok &= fclose (f) == 0;
-	snprintf (tmp, sizeof(tmp), "%s.tmp", fwrites[i].path);
-	if (!ok || rename (tmp, fwrites[i].path) != 0)
-	{
-		Con_Printf ("Couldn't write %s\n", fwrites[i].path);
-		unlink (tmp);
-	}
 	fwrites[i].f = NULL;
-	rb_writable (0);
+	if (!ok || !Sys_WriteLater (fwrites[i].path, fwrites[i].data, fwrites[i].size))
+	{
+		if (!ok || !Sys_WriteWhole (fwrites[i].path, fwrites[i].data, fwrites[i].size))
+			Con_Printf ("Couldn't write %s\n", fwrites[i].path);
+		free (fwrites[i].data);
+	}
 #ifdef __EMSCRIPTEN__
 	// the browser keeps what Quake saves (config.cfg, savegames, demos)
 	// in IndexedDB: web/rquake-web.js
@@ -430,6 +597,7 @@ static void Sys_Frame (void)
 	else
 		oldtime += time;
 
+	Sys_CheckWrites ();
 	t0 = rst_now ();
 	Host_Frame (time);
 	rst_add_display (rst_now () - t0);
@@ -451,9 +619,10 @@ int main (int c, char **v)
 	parms.argc = com_argc;
 	parms.argv = com_argv;
 
-	// RQUAKE: 64 MB of hunk by default (id's 8 MB fits 320x200 only: the
-	// video modes up to 1280x960 need their z-buffer and surface cache)
-	parms.memsize = 64*1024*1024;
+	// RQUAKE: 128 MB of hunk by default (id's 8 MB fits 320x200 only: at
+	// 1920x1200, with two bytes a pixel, the frame, the z-buffer and the
+	// surface cache need far more)
+	parms.memsize = 128*1024*1024;
 	j = COM_CheckParm ("-mem");
 	if (j && j + 1 < com_argc)
 		parms.memsize = (int) (Q_atof (com_argv[j+1]) * 1024 * 1024);

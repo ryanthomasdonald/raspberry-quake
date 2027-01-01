@@ -43,6 +43,8 @@ void Sys_mkdir (char *path);
 // leaves either the old file or the new one, never half of one.
 FILE *Sys_FOpenWrite (char *path, char *mode);
 void Sys_FCloseWrite (FILE *f);
+// It gets there a moment later: before it is read again (NULL: all files)
+void Sys_FinishWrite (const char *path);
 
 //
 // memory protection

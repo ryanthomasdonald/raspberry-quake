@@ -27,6 +27,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* What a pixel can be: a colour of 256 at a brightness of 256. */
+#define RS_COLOURS 65536
+
 typedef enum {
     RS_ROTATE_0   = 0,
     RS_ROTATE_90  = 90,   /* image turned clockwise on the physical panel */
@@ -110,7 +113,7 @@ void rs_clear(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
  * repeat (same source line) are built once in a cached row and then memcpy'd,
  * so the cost is one palette lookup per *distinct* output row. */
 void rs_blit(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
-             const uint8_t *src, const uint32_t pal[256]);
+             const uint16_t *src, const uint32_t pal[RS_COLOURS]);
 /* Draw `ov` (w x h screen pixels, premultiplied alpha: 0xAARRGGBB, where
  * the result is RGB + background * (255 - A) / 255) over the top-right
  * corner of the image on every following blit, or nothing with NULL. The
@@ -138,5 +141,16 @@ double rs_helper_cpu(void);
 /* Same for a true-colour source (XRGB8888 pixels, src_w * src_h). */
 void rs_blit32(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
                const uint32_t *src);
+
+/* The frame as it is, src_w x src_h, in true colour (drm_chip.h). */
+void rs_expand(const rs_scaler *s, uint32_t *dst, size_t dst_pitch_bytes,
+               const uint16_t *src, const uint32_t pal[RS_COLOURS]);
+
+/* The helper threads do something else for the caller, between frames: fn(1), fn(2)...
+ * on threads - 1 of them (at most rs_job_threads() - 1) until rs_job_finish, which waits
+ * for them. The caller can do its share, fn(0), before that. */
+int  rs_job_threads(void);
+void rs_job_start(void (*fn)(int who), int threads);
+void rs_job_finish(void);
 
 #endif

@@ -28,9 +28,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 							//  need for inner-loop light clamping
 
 mtriangle_t		*ptriangles;
-affinetridesc_t	r_affinetridesc;
+PER_CORE affinetridesc_t	r_affinetridesc;
 
-void *			acolormap;	// FIXME: should go away
+PER_CORE byte *			acolormap;	// FIXME: should go away
+byte					r_samecolors[256];
 
 trivertx_t		*r_apverts;
 
@@ -258,6 +259,29 @@ void R_AliasTransformVector (vec3_t in, vec3_t out)
 }
 
 
+// RQUAKE: the triangles that are left of a clipped model, and the corners clipping
+// made (up to 8 for each), after the model's own
+static mtriangle_t	*clipped_tris;
+static finalvert_t	*clipped_verts;
+static int			num_clipped_tris, num_clipped_verts, max_clipped_tris;
+
+void R_AliasAddClipped (finalvert_t *verts, int count, int facesfront)
+{
+	int			i;
+	mtriangle_t	*tri;
+
+	memcpy (clipped_verts + num_clipped_verts, verts, count * sizeof(*verts));
+	for (i=1 ; i<count-1 ; i++)
+	{
+		tri = &clipped_tris[num_clipped_tris++];
+		tri->facesfront = facesfront;
+		tri->vertindex[0] = num_clipped_verts;
+		tri->vertindex[1] = num_clipped_verts + i;
+		tri->vertindex[2] = num_clipped_verts + i + 1;
+	}
+	num_clipped_verts += count;
+}
+
 /*
 ================
 R_AliasPreparePoints
@@ -302,7 +326,17 @@ void R_AliasPreparePoints (void)
 //
 // clip and draw all triangles
 //
-	r_affinetridesc.numtriangles = 1;
+	if (max_clipped_tris < pmdl->numtris)
+	{
+		max_clipped_tris = pmdl->numtris;
+		clipped_tris = realloc (clipped_tris, max_clipped_tris * 6 * sizeof(*clipped_tris));
+		clipped_verts = realloc (clipped_verts, (MAXALIASVERTS + max_clipped_tris * 8) * sizeof(*clipped_verts));
+		if (!clipped_tris || !clipped_verts)
+			Sys_Error ("R_AliasPreparePoints: out of memory");
+	}
+	memcpy (clipped_verts, pfinalverts, r_anumverts * sizeof(*pfinalverts));
+	num_clipped_verts = r_anumverts;
+	num_clipped_tris = 0;
 
 	ptri = (mtriangle_t *)((byte *)paliashdr + paliashdr->triangles);
 	for (i=0 ; i<pmdl->numtris ; i++, ptri++)
@@ -317,15 +351,15 @@ void R_AliasPreparePoints (void)
 		if ( ! ( (pfv[0]->flags | pfv[1]->flags | pfv[2]->flags) &
 			(ALIAS_XY_CLIP_MASK | ALIAS_Z_CLIP) ) )
 		{	// totally unclipped
-			r_affinetridesc.pfinalverts = pfinalverts;
-			r_affinetridesc.ptriangles = ptri;
-			D_PolysetDraw ();
+			clipped_tris[num_clipped_tris++] = *ptri;
 		}
 		else		
 		{	// partially clipped
 			R_AliasClipTriangle (ptri);
 		}
 	}
+
+	R_QueueAlias (clipped_verts, num_clipped_verts, clipped_tris, num_clipped_tris, true);
 }
 
 
@@ -542,15 +576,8 @@ void R_AliasPrepareUnclippedPoints (void)
 
 	R_AliasTransformAndProjectFinalVerts (fv, pstverts);
 
-	if (r_affinetridesc.drawtype)
-		D_PolysetDrawFinalVerts (fv, r_anumverts);
-
-	r_affinetridesc.pfinalverts = pfinalverts;
-	r_affinetridesc.ptriangles = (mtriangle_t *)
-			((byte *)paliashdr + paliashdr->triangles);
-	r_affinetridesc.numtriangles = pmdl->numtris;
-
-	D_PolysetDraw ();
+	R_QueueAlias (pfinalverts, r_anumverts, (mtriangle_t *)
+			((byte *)paliashdr + paliashdr->triangles), pmdl->numtris, false);
 }
 
 /*
@@ -726,17 +753,6 @@ void R_AliasDrawModel (alight_t *plighting)
 
 	r_affinetridesc.drawtype = (currententity->trivial_accept == 3) &&
 			r_recursiveaffinetriangles;
-
-	if (r_affinetridesc.drawtype)
-	{
-		D_PolysetUpdateTables ();		// FIXME: precalc...
-	}
-	else
-	{
-#if	id386
-		D_Aff8Patch (currententity->colormap);
-#endif
-	}
 
 	acolormap = currententity->colormap;
 

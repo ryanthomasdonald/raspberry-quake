@@ -72,7 +72,7 @@ paks come out byte for byte identical to the reference copies.
 
 | Part    | |
 |---------|-|
-| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image; not yet tested on one) |
+| Board   | **Raspberry Pi 4 Model B** (any RAM size), or a **Raspberry Pi 5** (its own image; not yet tested on one, but Quake runs on a Pi 5 in the [Pi game hub](https://github.com/ryanthomasdonald/pi-5-pc)) |
 | Display | **Any HDMI monitor** (the main target: 1920x1200) |
 | Sound   | **The Pi 4's built-in 3.5 mm jack**; or HDMI, or a USB sound card (the Pi 5 has no jack: USB if there is one, else HDMI) |
 | Input   | USB keyboard + USB mouse |
@@ -93,25 +93,39 @@ the console:
 | 5 | 640x480 | square |
 | 6 | **800x600** | square (the default: an exact 2x on 1920x1200) |
 | 7 | 1024x768 | square |
-| 8 | 1280x960 | square (the renderer's limit is 1280x1024) |
+| 8 | 1280x960 | square |
+| 9, 10 | 1440x1080, 1600x1200 | square |
+| 11, 13, 15, 17 | 960x540, 1280x720, 1600x900, 1920x1080 | widescreen, on 16:9 screens |
+| 12, 14, 16, 18 | 960x600, 1280x800, 1600x1000, 1920x1200 | widescreen, on 16:10 screens |
+
+The menu lists those that fit your screen. **Widescreen shows more at the
+sides**, and as much above and below as 4:3 (`fov` means what it does in
+4:3). To start in widescreen on a new card, leave `RQUAKE_VIDMODE` in
+`rquake.env` empty: half the screen each way, an exact 2x.
+
+**Colors** (`C` in the same menu, or `vid_colors 32` / `8`): "32-bit"
+lights id's textures in 16 million colours, without the bands that 256
+colours have on dark walls. "Classic (256)" is id's own picture.
 
 Menus, the status bar, the console, messages and the end-of-level screens
-are drawn at a whole-number scale on top, centred, so they look as they
-did at 320x200 in every mode: 2x at 640x480 and 800x600, 4x at 1280x960
-(automatic). Options > Video Options > **Menus & HUD** (Left/Right), or
-`scr_scale N` in the console, picks another size (1x is id's own: small
-at high resolutions).
+are drawn at a whole-number scale on top, centred: 2x at 640x480 and
+800x600, 4x at 1280x960 (automatic), and in widescreen and above 1280x960
+the size they have on 800x600. Options > Video Options > **Menus & HUD**
+(Left/Right), or `scr_scale N` in the console, picks another size (1x is
+id's own: small at high resolutions).
 
 How the picture is put on the screen is `RQUAKE_FIT` in `rquake.env`:
 
-* `aspect` (the default): 4:3 at the screen's full height, as Raspberry
-  DOOM does it. On 1920x1200, **800x600 is an exact 2x** (1600x1200, every
-  game pixel a 2x2 block), 320x240 an exact 5x and 400x300 an exact 4x;
-  other sizes are smoothly filtered.
+* `aspect` (the default): at the screen's full height, 4:3 sizes as 4:3.
+  On 1920x1200, **800x600 is an exact 2x** (1600x1200, every game pixel a
+  2x2 block), and so is 960x600 over the whole screen; sizes that don't
+  fit a whole number of times are smoothed.
 * `native`: **1:1**, centred: 800x600 on a 1920x1200 screen is an
-  800x600 box in the middle. Scaling then costs almost nothing, so this is
-  the test bed for measuring what the renderer costs at each resolution.
+  800x600 box in the middle.
 * `square`: whole-number square pixels.
+
+The Pi's display chip enlarges the picture, so it costs the CPU nothing
+(`RQUAKE_HW_SCALE=0`: the CPU does it). A 4K screen runs at 1080p.
 
 ### Finding the resolution cap
 
@@ -130,10 +144,15 @@ timedemo demo1
 vsync on it is capped at the screen's refresh rate); the result line
 gives frames, seconds and FPS. `vid_vsync 1` puts vsync back.
 
-On a Pi 4 (1.5 GHz) at 800x600, the panel shows about 8.5 ms of the
-16.6 ms frame spent drawing in demo scenes, and gameplay holds 60 FPS.
-For reference, a development PC (one x86 core) draws demo1 at 1397 FPS
-at 320x200, 496 at 640x480, 393 at 800x600 and 164 at 1280x960, 1:1.
+Quake draws on all four cores (`r_threads 1` in the console: on one, to
+compare). In the Pi game hub, this renderer takes 6.7 to 6.9 ms a frame at
+**1920x1200 in 32-bit colour on a Pi 5**, of the 16.7 that 60 FPS allow.
+It hasn't been measured on a Pi 4 yet: the renderer before it, on one core
+at 1.5 GHz, took about 8.5 ms at 800x600.
+
+`Quake/id1/slow-frames.txt` on the card says, for each map and size, how
+many frames took longer than that and what the slowest ones were spent on
+(`RQUAKE_SLOW_LOG=0` turns it off).
 
 ## Controls
 
@@ -238,7 +257,7 @@ release image with none of that (`buildroot/configs/release.fragment`).
 ### In a browser (the web build)
 
 The same engine also builds for the browser with Emscripten (no SDL, no
-emulator; one thread): WebGL2 draws the 8-bit frame through its palette
+emulator; one thread): WebGL2 looks up the colours of the frame
 (the picture 4:3, whole multiples of the mode when the window allows),
 the Pi's own mixer feeds an AudioWorklet, the keyboard and mouse (Pointer
 Lock) arrive as the Pi's key codes, and saves and `config.cfg` are kept in
@@ -276,7 +295,9 @@ RQUAKE_FAKE_PANEL=1920x1200 RQUAKE_FAKE_FRAME=999999 RQUAKE_CD=CD/YOUR.cue \
 WinQuake/                 id Software's WinQuake source (GPL-2.0), ported
   Makefile.rquake         the build (DRM, or VIDEO=ppm on a PC)
   sys_rquake.c            main loop, files (atomic writes to the card)
-  vid_rquake.c            video modes, the Video Options menu, input, stats
+  vid_rquake.c            video modes, colours, the Video Options menu, input
+  r_jobs.c                drawing on all cores
+  slow_rquake.c           slow-frames.txt
   snd_rquake.c            Quake's sound mix -> the platform audio thread
   cd_rquake.c             CD music from the disc image's audio tracks
 QW/, qw-qc/               QuakeWorld (not used yet)

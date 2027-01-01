@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "r_local.h"
+#include "d_local.h"
+#include "slow_rquake.h"
 
 //define	PASSAGES
 
@@ -49,7 +51,7 @@ int			r_maxsurfsseen, r_maxedgesseen, r_cnumsurfs;
 qboolean	r_surfsonstack;
 int			r_clipflags;
 
-byte		*r_warpbuffer;
+dot_t		*r_warpbuffer;
 
 byte		*r_stack_start;
 
@@ -200,6 +202,7 @@ void R_Init (void)
 	Cvar_RegisterVariable (&r_ambient);
 	Cvar_RegisterVariable (&r_clearcolor);
 	Cvar_RegisterVariable (&r_waterwarp);
+	R_InitJobs ();
 	Cvar_RegisterVariable (&r_fullbright);
 	Cvar_RegisterVariable (&r_drawentities);
 	Cvar_RegisterVariable (&r_drawviewmodel);
@@ -952,9 +955,10 @@ r_refdef must be set before the first call
 */
 void R_RenderView_ (void)
 {
-	byte	warpbuffer[WARP_WIDTH * WARP_HEIGHT];
+	static dot_t	warpbuffer[WARP_WIDTH * WARP_HEIGHT];
 
 	r_warpbuffer = warpbuffer;
+	Slow_Enter (SLOW_SEEING);
 
 	if (r_timegraph.value || r_speeds.value || r_dspeeds.value)
 		r_time1 = Sys_FloatTime ();
@@ -994,6 +998,7 @@ SetVisibilityByPassages ();
 	
 	if (r_dspeeds.value)
 	{
+		R_FinishDrawing ();
 		se_time2 = Sys_FloatTime ();
 		de_time1 = se_time2;
 	}
@@ -1002,6 +1007,7 @@ SetVisibilityByPassages ();
 
 	if (r_dspeeds.value)
 	{
+		R_FinishDrawing ();
 		de_time2 = Sys_FloatTime ();
 		dv_time1 = de_time2;
 	}
@@ -1010,11 +1016,13 @@ SetVisibilityByPassages ();
 
 	if (r_dspeeds.value)
 	{
+		R_FinishDrawing ();
 		dv_time2 = Sys_FloatTime ();
 		dp_time1 = Sys_FloatTime ();
 	}
 
 	R_DrawParticles ();
+	R_FinishDrawing ();		// RQUAKE: all that was queued (r_jobs.c)
 
 	if (r_dspeeds.value)
 		dp_time2 = Sys_FloatTime ();
@@ -1022,6 +1030,7 @@ SetVisibilityByPassages ();
 	if (r_dowarp)
 		D_WarpScreen ();
 
+	Slow_Enter (SLOW_2D);
 	V_SetContentsColor (r_viewleaf->contents);
 
 	if (r_timegraph.value)

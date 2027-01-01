@@ -78,10 +78,14 @@ static void choose_scale(rs_scaler *s, rs_fit fit)
         /* 4:3 from a 16:10 source means a 6:5 pixel aspect ratio. The
          * image fills the height: h x h*4/3 (1080 -> 1440x1080), or the
          * width on screens narrower than 4:3 (5:4: 1280x960). */
-        int h = s->log_h, w = (int)lround(h * 4.0 / 3.0);
+        /* (But for 320x200 and 640x400 pixels are square, so a wide source
+         * makes a wide image) */
+        const double shape = s->src_w <= 640 && s->src_w * 10 == s->src_h * 16
+                             ? 4.0 / 3.0 : (double)s->src_w / s->src_h;
+        int h = s->log_h, w = (int)lround(h * shape);
         if (w > s->log_w) {
             w = s->log_w;
-            h = (int)lround(w * 3.0 / 4.0);
+            h = (int)lround(w / shape);
         }
         if (w >= s->src_w && h >= s->src_h) {
             s->img_w = w;
@@ -431,10 +435,9 @@ static void ov_post(const rs_scaler *s, uint32_t *dst, size_t pitch)
 typedef struct {
     uint32_t *dst;
     size_t pitch;
-    const uint8_t *src8;
+    const uint16_t *src16;
     const uint32_t *pal;
     const uint32_t *src32;
-    const uint64_t *lin;        /* filtered, 8-bit: the palette in linear light */
 } blit_args;
 
 typedef void (*band_fn)(const rs_scaler *s, int b, int nb, const blit_args *a);
@@ -614,11 +617,11 @@ static void expand_src_row(const rs_scaler *s, int b, int r, uint32_t *out, cons
 {
     uint32_t *tmp = s->tmp[b];
     uint64_t *lin = s->tmpl[b];
-    if (a->src8) {
-        const uint8_t *row = a->src8 + (size_t)r * s->src_w;
+    if (a->src16) {
+        const uint16_t *row = a->src16 + (size_t)r * s->src_w;
         for (int x = 0; x < s->src_w; x++) {
             tmp[x] = a->pal[row[x]];
-            lin[x] = a->lin[row[x]];
+            lin[x] = lin_of(tmp[x]);
         }
     } else {
         const uint32_t *row = a->src32 + (size_t)r * s->src_w;
@@ -649,17 +652,12 @@ static const uint32_t *image_row(const rs_scaler *s, int b, int y, uint32_t *cac
     }
     uint32_t *tmp = s->tmp[b];
     uint64_t *lin = s->tmpl[b];
-    if (a->src8) {
-        const uint8_t *p0 = a->src8 + (size_t)r * s->src_w, *p1 = p0 + s->src_w;
+    if (a->src16) {
+        const uint16_t *p0 = a->src16 + (size_t)r * s->src_w, *p1 = p0 + s->src_w;
         for (int x = 0; x < s->src_w; x++) {
             uint32_t c0 = a->pal[p0[x]], c1 = a->pal[p1[x]];
-            if (c0 == c1) {
-                tmp[x] = c0;
-                lin[x] = a->lin[p0[x]];
-            } else {
-                tmp[x] = mix(c0, a->lin[p0[x]], a->lin[p1[x]], w);
-                lin[x] = lin_of(tmp[x]);
-            }
+            tmp[x] = c0 == c1 ? c0 : mix(c0, lin_of(c0), lin_of(c1), w);
+            lin[x] = lin_of(tmp[x]);
         }
     } else {
         const uint32_t *p0 = a->src32 + (size_t)r * s->src_w, *p1 = p0 + s->src_w;
@@ -757,8 +755,8 @@ static void int_band(const rs_scaler *s, int b, int nb, const blit_args *a)
         if (ro < 0)
             continue;
         if (ro != built) {
-            if (a->src8) {
-                const uint8_t *base = a->src8 + ro;
+            if (a->src16) {
+                const uint16_t *base = a->src16 + ro;
                 for (int px = x0; px < x1; px++)
                     line[px] = a->pal[base[s->col_off[px]]];
             } else {
@@ -805,17 +803,80 @@ void rs_clear(const rs_scaler *s, uint32_t *dst, size_t pitch, uint32_t color)
 
 void rs_blit32(const rs_scaler *s, uint32_t *dst, size_t pitch, const uint32_t *src)
 {
-    blit_args a = { dst, pitch, NULL, NULL, src, NULL };
+    blit_args a = { dst, pitch, NULL, NULL, src };
     blit(s, &a);
 }
 
 void rs_blit(const rs_scaler *s, uint32_t *dst, size_t pitch,
-             const uint8_t *src, const uint32_t pal[256])
+             const uint16_t *src, const uint32_t pal[RS_COLOURS])
 {
-    uint64_t lin[256];
-    if (s->filtered)
-        for (int i = 0; i < 256; i++)
-            lin[i] = lin_of(pal[i]);
-    blit_args a = { dst, pitch, src, pal, NULL, lin };
+    blit_args a = { dst, pitch, src, pal, NULL };
     blit(s, &a);
+}
+
+/* ------------------------------------------------------- for drm_chip.h */
+
+/* The frame as it is, in true colour, in bands. */
+static void expand_band(const rs_scaler *s, int b, int nb, const blit_args *a)
+{
+    int y0, y1;
+    band(s->src_h, b, nb, &y0, &y1);
+    for (int y = y0; y < y1; y++) {
+        const uint16_t *p = a->src16 + (size_t)y * s->src_w;
+        uint32_t *d = (uint32_t *)(void *)((uint8_t *)a->dst + (size_t)y * a->pitch);
+        int x = 0;
+        for (; x + 4 <= s->src_w; x += 4) {     /* (few, large stores: the memory isn't cached) */
+            const uint32_t four[4] = { a->pal[p[x]], a->pal[p[x + 1]], a->pal[p[x + 2]], a->pal[p[x + 3]] };
+            memcpy(d + x, four, sizeof(four));
+        }
+        for (; x < s->src_w; x++)
+            d[x] = a->pal[p[x]];
+    }
+}
+
+void rs_expand(const rs_scaler *s, uint32_t *dst, size_t pitch, const uint16_t *src, const uint32_t pal[RS_COLOURS])
+{
+    blit_args a = { .dst = dst, .pitch = pitch, .src16 = src, .pal = pal };
+    if (s->src_w * s->src_h < 100000)   /* (waking the others would take longer) */
+        expand_band(s, 0, 1, &a);
+    else
+        run_bands(s, expand_band, &a);
+}
+
+/* ---------------------------------------------------- other work for them */
+
+/* (the game's drawing, r_jobs.c) */
+static void (*job_fn)(int who);
+
+static void job_band(const rs_scaler *s, int b, int nb, const blit_args *a)
+{
+    (void)s; (void)nb; (void)a;
+    job_fn(b);
+}
+
+int rs_job_threads(void)
+{
+    return P.helpers + 1;
+}
+
+void rs_job_start(void (*fn)(int who), int threads)
+{
+    pthread_mutex_lock(&P.m);
+    job_fn = fn;
+    P.fn = job_band;
+    P.s = NULL;
+    P.a = NULL;
+    P.nb = threads;
+    P.pending = threads - 1;
+    P.gen++;
+    pthread_cond_broadcast(&P.go);
+    pthread_mutex_unlock(&P.m);
+}
+
+void rs_job_finish(void)
+{
+    pthread_mutex_lock(&P.m);
+    while (P.pending > 0)
+        pthread_cond_wait(&P.done, &P.m);
+    pthread_mutex_unlock(&P.m);
 }

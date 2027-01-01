@@ -45,7 +45,8 @@ typedef struct surfcache_s
 	unsigned			height;		// DEBUG only needed for debug
 	float				mipscale;
 	struct texture_s	*texture;	// checked for animating textures
-	byte				data[4];	// width*height elements
+	int					batch;		// RQUAKE: r_batch when it was last queued
+	byte				data[4];	// width*height elements (RQUAKE: dot_t)
 } surfcache_t;
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
@@ -62,19 +63,20 @@ extern qboolean		d_roverwrapped;
 extern surfcache_t	*sc_rover;
 extern surfcache_t	*d_initial_rover;
 
-extern float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
-extern float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
-extern float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
+extern PER_CORE float	d_sdivzstepu, d_tdivzstepu, d_zistepu;
+extern PER_CORE float	d_sdivzstepv, d_tdivzstepv, d_zistepv;
+extern PER_CORE float	d_sdivzorigin, d_tdivzorigin, d_ziorigin;
 
-fixed16_t	sadjust, tadjust;
-fixed16_t	bbextents, bbextentt;
+extern PER_CORE fixed16_t	sadjust, tadjust;
+extern PER_CORE fixed16_t	bbextents, bbextentt;
 
 
 void D_DrawSpans8 (espan_t *pspans);
 void D_DrawSpans16 (espan_t *pspans);
 void D_DrawZSpans (espan_t *pspans);
 void Turbulent8 (espan_t *pspan);
-void D_SpriteDrawSpans (sspan_t *pspan);
+void D_SpriteDrawSpans (sspan_t *pspan, int numspans);
+void D_DrawSolidSpans (espan_t *span, int color);
 
 void D_DrawSkyScans8 (espan_t *pspan);
 void D_DrawSkyScans16 (espan_t *pspan);
@@ -98,9 +100,9 @@ extern int	d_scantable[MAXHEIGHT];
 
 extern int	d_vrectx, d_vrecty, d_vrectright_particle, d_vrectbottom_particle;
 
-extern int	d_y_aspect_shift, d_pix_min, d_pix_max, d_pix_shift;
+extern int	d_y_aspect_shift, d_pix_min, d_pix_max, d_pix_scale;
 
-extern pixel_t	*d_viewbuffer;
+extern dot_t	*d_viewbuffer;
 
 extern short	*zspantable[MAXHEIGHT];
 
@@ -109,3 +111,4 @@ extern float	d_scalemip[3];
 
 extern void (*d_drawspans) (espan_t *pspan);
 
+#include "r_jobs.h"

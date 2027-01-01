@@ -72,7 +72,8 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 * **Video modes change the frame, never the display.** The screen stays
   in its own mode; `rv_resize()` rebuilds the scaler for the new size.
   The frame, z-buffer and surface cache live at the top of the hunk, as
-  in id's svgalib driver. 64 MB hunk by default (`-mem`).
+  in id's svgalib driver. 128 MB hunk by default (`-mem`): 16 bits a
+  pixel at 1920x1200.
 * **1:1 first.** `RS_FIT_NATIVE` in `scale.c` (factor 1, centred): the
   scaling step reduces to a palette lookup and copy, so the stats measure
   the renderer.
@@ -101,6 +102,35 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
   Checked in headless Chromium: demos, menus, CD streaming, video modes,
   save/stop/reload/load, pause/stop of sound and GL.
 
+* **From the Pi game hub** (`pi-5-pc`, `hub/patches/quake`, where each was
+  tried on a Pi 5; ported at its da489b2):
+  - **All cores** (`r_jobs.c`): one works out what is seen and queues it,
+    all of them draw it in strips of 16 lines. Same picture as on one,
+    pixel for pixel. id's globals that drawing functions use as input and
+    scratch are `PER_CORE` (thread-local). Whoever reuses what is queued
+    (surface cache, a model to be loaded) calls `R_FinishDrawing` first.
+    The threads are the scaler's. The browser build has one core.
+  - **32-bit colour** (`dot_t`, `vid.h`): a pixel is a colour and its
+    brightness, 8 bits each; `vid_dotcolors` has what each of the 65536
+    looks like. About a fifth more work on one core than 8 bits.
+  - **Wide modes**: `fov` is widened in `SCR_CalcRefdef`; the sky, the
+    waves and the particles go by the picture's size (made for
+    320x200: they drew explosions as solid blobs at 800x600).
+    `config.cfg` has the modes' numbers: new ones go to the end.
+  - **The display chip scales** (`drm_chip.h`): only with vsync, unrotated
+    and unbuffered; if the driver says no, `scale.c` does it.
+  - **Files are written by a thread** (`sys_rquake.c`), whole, under
+    another name first. Read one only after `Sys_FinishWrite`.
+  - **Kernel** (`board/common/patches/linux`): 1080p is a 4K screen's
+    preferred mode; FAT folders stay in memory when the card is made
+    read-only after a save.
+  - Left out, as they are the hub's own: the case's status (its 0001) and
+    `rquake-net` sharing the hub's network (0002).
+  - Checked here: with a fixed clock, `vid_colors 8` draws what `main`
+    (4fb3cce) drew, but for particles and under water; 1 and 4
+    cores the same; 38 maps and 3 demos at 1920x1200 under ASan, a demo
+    and a map under TSan, clean. `src/tests/fakedrm.c` is a pretend
+    display for the chip: how to use it is in the file.
 * **LAN play is id's own** (`net_dgrm.c` over `net_udp.c`, protocol 15,
   UDP 26000; not DOOM's lockstep and lobby: Quake has a server, a browser
   and joining in mid-game). What it needed:
@@ -179,8 +209,8 @@ written only through `bootrw.h`, quiet boot, the launcher's structure.
 * Performance in complex scenes at 800x600. The one dip seen so far
   (to about 56 FPS) is repeatable: demo1, the Ogre's grenade from behind
   the columns. Likely the explosion's particles (every particle is a
-  z-tested square drawn by d_part.c); measure with `r_speeds 1` and the
-  stats panel's RENDER line before changing anything.
+  z-tested square). Those are drawn in their right size and on all cores
+  now: look at that spot again on a Pi 4 (slow-frames.txt says).
 * Mission packs (Scourge of Armagon, Dissolution of Eternity: their own
   CDs; `-hipnotic`/`-rogue`).
 * The Pi 5 image on a Pi 5 (`RQUAKE_BOARD=pi5`; from Raspberry DOOM's,

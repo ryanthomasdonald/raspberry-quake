@@ -459,6 +459,7 @@ void M_ScanSaves (void)
 		strcpy (m_filenames[i], "--- UNUSED SLOT ---");
 		loadable[i] = false;
 		sprintf (name, "%s/s%i.sav", com_gamedir, i);
+		Sys_FinishWrite (name);
 		f = fopen (name, "r");
 		if (!f)
 			continue;

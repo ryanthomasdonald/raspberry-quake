@@ -79,10 +79,10 @@ QUAKE = cl_demo cl_input cl_main cl_parse cl_tent chase cmd common console \
 	d_sky d_sprite d_surf d_vars d_zpoint host host_cmd keys menu \
 	mathlib model net_loop net_main net_vcr \
 	nonintel pr_cmds pr_edict pr_exec r_aclip r_alias r_bsp r_light \
-	r_draw r_efrag r_edge r_misc r_main r_sky r_sprite r_surf r_part \
+	r_draw r_efrag r_jobs r_edge r_misc r_main r_sky r_sprite r_surf r_part \
 	r_vars screen sbar sv_main sv_phys sv_move sv_user zone view wad \
 	world snd_dma snd_mem snd_mix \
-	sys_rquake vid_rquake snd_rquake
+	sys_rquake vid_rquake slow_rquake snd_rquake
 ifeq ($(VIDEO),web)
 # The browser: no network play (net_none: the local game only), the CD
 # music streamed from the disc image on the server (cd_web.c), the page's
@@ -109,7 +109,7 @@ ifeq ($(VIDEO),web)
 # none). No threads (SharedArrayBuffer needs headers a plain host can't
 # give). The page starts main once the game's files are in the file
 # system; main sets the frame callback (emscripten_set_main_loop) and
-# returns. 192 MB to start: the 64 MB hunk, the paks (52 MB) in the file
+# returns. 256 MB to start: the 128 MB hunk, the paks (52 MB) in the file
 # system and the rest, without growing in play.
 # (-fno-aggressive-loop-optimizations is GCC's; the loops it guards
 # against are fixed in the source)
@@ -117,7 +117,7 @@ override CFLAGS	:= $(filter-out -O2 -g -fno-aggressive-loop-optimizations,$(CFLA
 		   -O3 -I$(O)/inc -Wno-unknown-warning-option
 LIBS		:= -lm -O3 -sMODULARIZE=1 -sEXPORT_ES6=1 \
 		   -sEXPORT_NAME=createRquake -sENVIRONMENT=web \
-		   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=192MB \
+		   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=256MB \
 		   -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1 \
 		   -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,ccall \
 		   -sSTACK_SIZE=2MB --post-js ../web/rquake-web.js

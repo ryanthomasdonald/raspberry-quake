@@ -47,7 +47,7 @@ int     D_SurfaceCacheForRes (int width, int height)
 	pix = width*height;
 	if (pix > 64000)
 		size += (pix-64000)*3;
-		
+	size *= sizeof(dot_t);		// RQUAKE: two bytes a texel, colour and light
 
 	return size;
 }
@@ -124,6 +124,22 @@ void D_FlushCaches (void)
 
 /*
 =================
+D_SCEvict
+
+RQUAKE: its place is needed. Not before it is drawn, if it is queued
+=================
+*/
+static void D_SCEvict (surfcache_t *c)
+{
+	if (!c->owner)
+		return;
+	if (c->batch == r_batch)
+		R_FinishDrawing ();
+	*c->owner = NULL;
+}
+
+/*
+=================
 D_SCAlloc
 =================
 */
@@ -135,7 +151,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
 	if ((width < 0) || (width > 256))
 		Sys_Error ("D_SCAlloc: bad cache width %d\n", width);
 
-	if ((size <= 0) || (size > 0x10000))
+	if ((size <= 0) || (size > 0x10000 * sizeof(dot_t)))
 		Sys_Error ("D_SCAlloc: bad cache size %d\n", size);
 	
 	size = (int)offsetof(surfcache_t, data) + size;	// RQUAKE: 64-bit
@@ -157,8 +173,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
 		
 // colect and free surfcache_t blocks until the rover block is large enough
 	new = sc_rover;
-	if (sc_rover->owner)
-		*sc_rover->owner = NULL;
+	D_SCEvict (sc_rover);
 	
 	while (new->size < size)
 	{
@@ -166,9 +181,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
 		sc_rover = sc_rover->next;
 		if (!sc_rover)
 			Sys_Error ("D_SCAlloc: hit the end of memory");
-		if (sc_rover->owner)
-			*sc_rover->owner = NULL;
-			
+		D_SCEvict (sc_rover);
 		new->size += sc_rover->size;
 		new->next = sc_rover->next;
 	}
@@ -190,7 +203,7 @@ surfcache_t     *D_SCAlloc (int width, int size)
 	new->width = width;
 // DEBUG
 	if (width > 0)
-		new->height = (size - sizeof(*new) + sizeof(new->data)) / width;
+		new->height = (size - sizeof(*new) + sizeof(new->data)) / (width * sizeof(dot_t));
 
 	new->owner = NULL;              // should be set properly after return
 
@@ -285,7 +298,24 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
 			&& cache->lightadj[1] == r_drawsurf.lightadj[1]
 			&& cache->lightadj[2] == r_drawsurf.lightadj[2]
 			&& cache->lightadj[3] == r_drawsurf.lightadj[3] )
+	{
+		cache->batch = r_batch;
 		return cache;
+	}
+
+// RQUAKE: it is queued already (ammo boxes share their surfaces). The same again: once
+// will do. Lit differently, in the same place: the first has to be drawn before
+	if (cache && cache->batch == r_batch)
+	{
+		if (surface->dlightframe == r_framecount && cache->dlight
+				&& cache->texture == r_drawsurf.texture
+				&& cache->lightadj[0] == r_drawsurf.lightadj[0]
+				&& cache->lightadj[1] == r_drawsurf.lightadj[1]
+				&& cache->lightadj[2] == r_drawsurf.lightadj[2]
+				&& cache->lightadj[3] == r_drawsurf.lightadj[3] )
+			return cache;
+		R_FinishDrawing ();
+	}
 
 //
 // determine shape of surface
@@ -302,7 +332,7 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
 	if (!cache)     // if a texture just animated, don't reallocate it
 	{
 		cache = D_SCAlloc (r_drawsurf.surfwidth,
-						   r_drawsurf.surfwidth * r_drawsurf.surfheight);
+						   r_drawsurf.surfwidth * r_drawsurf.surfheight * sizeof(dot_t));
 		surface->cachespots[miplevel] = cache;
 		cache->owner = &surface->cachespots[miplevel];
 		cache->mipscale = surfscale;
@@ -313,7 +343,7 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
 	else
 		cache->dlight = 0;
 
-	r_drawsurf.surfdat = (pixel_t *)cache->data;
+	r_drawsurf.surfdat = (dot_t *)cache->data;
 	
 	cache->texture = r_drawsurf.texture;
 	cache->lightadj[0] = r_drawsurf.lightadj[0];
@@ -327,7 +357,8 @@ surfcache_t *D_CacheSurface (msurface_t *surface, int miplevel)
 	r_drawsurf.surf = surface;
 
 	c_surf++;
-	R_DrawSurface ();
+	R_QueueSurface ();
+	cache->batch = r_batch;
 
 	return surface->cachespots[miplevel];
 }

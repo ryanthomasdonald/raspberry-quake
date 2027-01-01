@@ -1,9 +1,10 @@
 /*
  * video_web.c - the browser's video (Emscripten): video.h on WebGL2.
  *
- * (From Raspberry DOOM's web build.) The frame goes up as it is, 8-bit
- * indices in a one-channel texture; the palette is a 256x1 texture, and a
- * fragment shader looks each pixel up in it. The picture is always 4:3
+ * (From Raspberry DOOM's web build.) The frame goes up as it is, 16 bits a
+ * pixel (a colour and how it is lit: vid.h) in a one-channel texture; what
+ * each of the 65536 looks like is a 256x256 texture, and a fragment shader
+ * looks each pixel up in it. The picture is always 4:3
  * (Quake's 320x200 and 640x400 have tall pixels, as on a CRT): the largest
  * 4:3 box that fits the canvas, centred, at whole multiples of the mode's
  * own 4:3 size when the canvas allows (640x480 -> 640x480, 1280x960...;
@@ -49,7 +50,7 @@ EM_JS(int, web_gl_init, (int w, int h), {
         '  ivec2 size = textureSize(img, 0);\n' +
         '  ivec2 at = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);\n' +
         '  uint i = texelFetch(img, at, 0).r;\n' +
-        '  colour = texelFetch(pal, ivec2(int(i), 0), 0);\n' +
+        '  colour = vec4(texelFetch(pal, ivec2(int(i & 255u), int(i >> 8)), 0).bgr, 1.0);\n' +
         '}\n';
     function shader(type, src) {
         var s = gl.createShader(type);
@@ -77,7 +78,7 @@ EM_JS(int, web_gl_init, (int w, int h), {
         gl.bindTexture(gl.TEXTURE_2D, t);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8UI, w, h);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16UI, w, h);
         return t;
     }
     var img = frameTexture(w, h);
@@ -86,12 +87,12 @@ EM_JS(int, web_gl_init, (int w, int h), {
     gl.bindTexture(gl.TEXTURE_2D, pal);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 256, 1);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 256, 256);
     gl.uniform1i(gl.getUniformLocation(prog, 'img'), 0);
     gl.uniform1i(gl.getUniformLocation(prog, 'pal'), 1);
     gl.bindVertexArray(gl.createVertexArray());
     var g = { gl: gl, w: w, h: h, img: img, frameTexture: frameTexture,
-              pal: new Uint8Array(1024), devW: 0, devH: 0, tick: 0 };
+              pal: pal, devW: 0, devH: 0, tick: 0 };
     Module['rquakeGL'] = g;
     /* The canvas's size in real screen pixels: its box on screen times the
      * pixel ratio. A page may magnify it with CSS zoom (the portfolio
@@ -112,21 +113,15 @@ EM_JS(int, web_gl_init, (int w, int h), {
     return 0;
 });
 
-EM_JS(void, web_gl_palette, (const uint8_t *rgb), {
-    var g = Module['rquakeGL'];
-    var p = g.pal;
-    for (var i = 0; i < 256; i++) {
-        p[i * 4] = HEAPU8[rgb + i * 3];
-        p[i * 4 + 1] = HEAPU8[rgb + i * 3 + 1];
-        p[i * 4 + 2] = HEAPU8[rgb + i * 3 + 2];
-        p[i * 4 + 3] = 255;
-    }
-    var gl = g.gl;
+/* (0xffRRGGBB in memory is blue first: the shader turns it round) */
+EM_JS(void, web_gl_colours, (const uint32_t *colours), {
+    var gl = Module['rquakeGL'].gl;
     gl.activeTexture(gl.TEXTURE1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE,
+                     HEAPU8.subarray(colours, colours + 65536 * 4));
 });
 
-EM_JS(void, web_gl_present, (const uint8_t *src), {
+EM_JS(void, web_gl_present, (const uint16_t *src), {
     var g = Module['rquakeGL'];
     var gl = g.gl;
     var canvas = gl.canvas;
@@ -158,7 +153,7 @@ EM_JS(void, web_gl_present, (const uint8_t *src), {
     gl.viewport((cw - bw) >> 1, (ch - bh) >> 1, bw, bh);
     gl.activeTexture(gl.TEXTURE0);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, g.w, g.h, gl.RED_INTEGER,
-                     gl.UNSIGNED_BYTE, HEAPU8.subarray(src, src + g.w * g.h));
+                     gl.UNSIGNED_SHORT, HEAPU16.subarray(src >> 1, (src >> 1) + g.w * g.h));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 });
 
@@ -200,13 +195,18 @@ void rv_get_info(rv_info *i)
     strcpy(i->monitor, "browser");
 }
 
-void rv_set_palette(const uint8_t rgb[768])
+void rv_set_colours(const uint32_t *colours)
 {
     if (ok)
-        web_gl_palette(rgb);
+        web_gl_colours(colours);
 }
 
-void rv_present(const uint8_t *src)
+/* scale.c's threads (it isn't in this build): there is one core for it all */
+int  rs_job_threads(void) { return 1; }
+void rs_job_start(void (*fn)(int who), int threads) { (void)fn; (void)threads; }
+void rs_job_finish(void) {}
+
+void rv_present(const uint16_t *src)
 {
     if (ok)
         web_gl_present(src);

@@ -25,6 +25,17 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // a pixel can be one, two, or four bytes
 typedef byte pixel_t;
 
+// RQUAKE: a pixel of the frame (textures and pictures still are bytes). Its upper byte
+// is a colour, the lower one how dark that is: 0 is twice as bright as the texture, 254 is
+// black, and 255 is as it is, for what isn't lit. It was one byte, the colour of the 256 that
+// is nearest to that; now it becomes one of 16 million when the frame goes to the screen
+// (VID_MakeColors)
+typedef unsigned short dot_t;
+#define DOT_UNLIT(color)		((dot_t)((color) << 8 | 0xFF))
+#define DOT_LIT(color, light)	((dot_t)((color) << 8 | (((light) >> 6) & 0xFF)))
+							// (light: 8 fractional bits, up to 254 * 64 + 63)
+#define DOT_MAXLIGHT			(254 * 64 + 63)
+
 typedef struct vrect_s
 {
 	int				x,y,width,height;
@@ -33,17 +44,17 @@ typedef struct vrect_s
 
 typedef struct
 {
-	pixel_t			*buffer;		// invisible buffer
+	dot_t			*buffer;		// invisible buffer
 	pixel_t			*colormap;		// 256 * VID_GRADES size
 	unsigned short	*colormap16;	// 256 * VID_GRADES size
 	int				fullbright;		// index of first fullbright color
-	unsigned		rowbytes;	// may be > width if displayed in a window
+	unsigned		rowbytes;	// may be > width if displayed in a window (RQUAKE: in pixels)
 	unsigned		width;		
 	unsigned		height;
 	float			aspect;		// width / height -- < 0 is taller than wide
 	int				numpages;
 	int				recalc_refdef;	// if true, recalc vid-based stuff
-	pixel_t			*conbuffer;
+	dot_t			*conbuffer;
 	int				conrowbytes;
 	unsigned		conwidth;
 	unsigned		conheight;
@@ -56,6 +67,7 @@ typedef struct
 extern	viddef_t	vid;				// global video state
 extern	unsigned short	d_8to16table[256];
 extern	unsigned	d_8to24table[256];
+extern	unsigned	vid_dotcolors[65536];	// RQUAKE: each dot_t as 0xffRRGGBB
 extern void (*vid_menudrawfn)(void);
 extern void (*vid_menukeyfn)(int key);
 
@@ -64,6 +76,9 @@ void	VID_SetPalette (unsigned char *palette);
 
 void	VID_ShiftPalette (unsigned char *palette);
 // called for bonus and pain flashes, and for underwater color changes
+
+void	VID_ShiftColors (byte becomes[3][256]);
+// RQUAKE: the same for any colour: what each red, green and blue becomes
 
 void	VID_Init (unsigned char *palette);
 // Called at startup to set up translation tables, takes 256 8 bit RGB values
